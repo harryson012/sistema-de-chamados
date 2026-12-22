@@ -1,0 +1,99 @@
+"""API do sistema de chamados.
+
+Rodar:  uvicorn app.main:app --reload
+Testar no navegador: http://127.0.0.1:8000/docs
+"""
+
+from enum import Enum
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from . import banco, relatorio
+
+app = FastAPI(
+    title="Sistema de Chamados",
+    description="Abrir, atender e fechar chamados de suporte de TI.",
+    version="0.1.0",
+)
+
+
+class Prioridade(str, Enum):
+    baixa = "baixa"
+    media = "media"
+    alta = "alta"
+
+
+class Status(str, Enum):
+    aberto = "aberto"
+    em_atendimento = "em_atendimento"
+    fechado = "fechado"
+
+
+class NovoChamado(BaseModel):
+    titulo: str = Field(min_length=3, max_length=120, examples=["Impressora não imprime"])
+    descricao: str = Field(min_length=3, examples=["A impressora do 2º andar mostra erro de papel."])
+    solicitante: str = Field(min_length=2, examples=["Maria, Financeiro"])
+    prioridade: Prioridade = Prioridade.media
+
+
+class Atendimento(BaseModel):
+    tecnico: str = Field(min_length=2, examples=["Harry"])
+
+
+class Fechamento(BaseModel):
+    solucao: str = Field(min_length=3, examples=["Papel atolado removido e bandeja ajustada."])
+
+
+_conexao = None
+
+
+def conexao():
+    """Abre o banco uma vez e reaproveita. Os testes trocam isso por um banco temporário."""
+    global _conexao
+    if _conexao is None:
+        _conexao = banco.conectar()
+    return _conexao
+
+
+def _chamado_ou_404(con, chamado_id):
+    chamado = banco.buscar(con, chamado_id)
+    if chamado is None:
+        raise HTTPException(status_code=404, detail="Chamado não encontrado")
+    return chamado
+
+
+@app.post("/chamados", status_code=201)
+def abrir_chamado(novo: NovoChamado, con=Depends(conexao)):
+    return banco.criar(con, novo.titulo, novo.descricao, novo.solicitante, novo.prioridade.value)
+
+
+@app.get("/chamados")
+def listar_chamados(status: Status | None = None, con=Depends(conexao)):
+    return banco.listar(con, status.value if status else None)
+
+
+@app.get("/chamados/{chamado_id}")
+def ver_chamado(chamado_id: int, con=Depends(conexao)):
+    return _chamado_ou_404(con, chamado_id)
+
+
+@app.post("/chamados/{chamado_id}/atender")
+def atender_chamado(chamado_id: int, dados: Atendimento, con=Depends(conexao)):
+    chamado = _chamado_ou_404(con, chamado_id)
+    if chamado["status"] != "aberto":
+        raise HTTPException(status_code=409, detail="Só dá para atender chamado aberto")
+    return banco.atender(con, chamado_id, dados.tecnico)
+
+
+@app.post("/chamados/{chamado_id}/fechar")
+def fechar_chamado(chamado_id: int, dados: Fechamento, con=Depends(conexao)):
+    chamado = _chamado_ou_404(con, chamado_id)
+    if chamado["status"] == "fechado":
+        raise HTTPException(status_code=409, detail="Chamado já está fechado")
+    return banco.fechar(con, chamado_id, dados.solucao)
+
+
+@app.get("/relatorio")
+def ver_relatorio(con=Depends(conexao)):
+    return relatorio.gerar(banco.listar(con))

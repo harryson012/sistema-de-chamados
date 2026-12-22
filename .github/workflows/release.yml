@@ -1,0 +1,30 @@
+name: Gerar executável
+
+# Roda quando uma tag como v1.0.0 é enviada, ou pelo botão "Run workflow" na aba Actions.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt pyinstaller
+      - run: python -m pytest -v
+      - run: pyinstaller --onefile --name SistemaDeChamados executavel.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SistemaDeChamados
+          path: dist/SistemaDeChamados.exe
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SistemaDeChamados.exe
