@@ -1,41 +1,15 @@
 """Ponto de entrada do .exe gerado pelo PyInstaller.
 
-Sobe o sistema em http://127.0.0.1:8000 e abre a tela no navegador.
-O banco chamados.db fica na mesma pasta do .exe.
-
 Para gerar o .exe no Windows:
     pip install pyinstaller
-    pyinstaller --onefile --name SistemaDeChamados executavel.py
+    pyinstaller --onefile --noconsole --icon docs/icone.ico --name SistemaDeChamados executavel.py
+O arquivo fica em dist/SistemaDeChamados.exe
 """
 
 import os
-import sys
-import threading
-import webbrowser
-from pathlib import Path
 
-ENDERECO = "127.0.0.1"
-PORTA = 8000
-
-
-def pasta_do_programa():
-    if getattr(sys, "frozen", False):  # rodando como .exe
-        return Path(sys.executable).parent
-    return Path(__file__).parent
-
-
-def main():
-    os.environ.setdefault("CHAMADOS_DB", str(pasta_do_programa() / "chamados.db"))
-
-    import uvicorn
-    from app.main import app
-
-    url = f"http://{ENDERECO}:{PORTA}/"
-    print("Sistema de Chamados rodando.")
-    print(f"Abra {url} no navegador. Para fechar, feche esta janela ou aperte Ctrl+C.")
-    threading.Timer(1.5, webbrowser.open, args=[url]).start()
-    uvicorn.run(app, host=ENDERECO, port=PORTA, log_config=None)
-
+from app.programa.__main__ import rodar
 
 if __name__ == "__main__":
-    main()
+    codigo = rodar()
+    os._exit(codigo)  # o servidor roda em outra linha de execução e não deve segurar o programa

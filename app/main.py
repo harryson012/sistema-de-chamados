@@ -10,13 +10,17 @@ from enum import Enum
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import banco, interface, relatorio
+from . import __version__, banco, interface, relatorio
+from .maquinas import LoteDeMaquinas
+from .programa import servidor
 
 app = FastAPI(
     title="Sistema de Chamados",
     description="Abrir, atender e fechar chamados de suporte de TI.",
-    version="1.2.0",
+    version=__version__,
 )
+# Sem login, o que protege o sistema é só responder a este computador e às páginas dele mesmo.
+app.add_middleware(servidor.SoDesteComputador)
 
 
 class Prioridade(str, Enum):
@@ -45,26 +49,6 @@ class Atendimento(BaseModel):
 
 class Fechamento(BaseModel):
     solucao: str = Field(min_length=3, examples=["Papel atolado removido e bandeja ajustada."])
-
-
-class Maquina(BaseModel):
-    """Uma máquina do Inventário de Máquinas."""
-    identidade: str = Field(min_length=3, max_length=80, examples=["pc-1f2e3d4c5b6a79881234"])
-    nome: str = Field(default="", max_length=120, examples=["PC-FINANCEIRO-07"])
-    tipo: str = Field(default="Outro", max_length=40, examples=["Desktop"])
-    fabricante: str = Field(default="", max_length=120, examples=["Dell"])
-    modelo: str = Field(min_length=1, max_length=120, examples=["OptiPlex 3080"])
-    serie: str = Field(default="", max_length=120)
-    responsavel: str = Field(default="", max_length=120)
-    setor: str = Field(default="", max_length=120)
-    patrimonio: str = Field(default="", max_length=120)
-    detalhes: str = Field(default="", max_length=300, examples=["Windows 11, Intel Core i5-10400, 8 GB"])
-    alertas: list[str] = Field(default=[], max_length=50, examples=[["Disco C: com 94% de uso"]])
-    atualizado: str = Field(default="", max_length=40)
-
-
-class LoteDeMaquinas(BaseModel):
-    maquinas: list[Maquina] = Field(max_length=5000)
 
 
 _conexao = None
@@ -137,3 +121,4 @@ def ver_relatorio(con=Depends(conexao)):
 
 # A tela web usa a mesma conexão (e os testes conseguem trocá-la do mesmo jeito).
 app.include_router(interface.criar_rotas(conexao))
+app.include_router(servidor.criar_rotas(conexao))

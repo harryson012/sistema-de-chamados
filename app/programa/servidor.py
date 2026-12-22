@@ -1,0 +1,272 @@
+"""Liga a tela ao programa do Windows: janela, ícone ao lado do relógio, instalação, atualização e ajustes."""
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from .. import __version__, banco, maquinas
+from . import atualizar, config, instalar, janelas
+from .bandeja import Bandeja
+
+IDENTIDADE = "sistema-de-chamados"
+LOCAIS = ("127.0.0.1", "localhost")
+ESPERA_ABRIR = 90   # segundos para a janela aparecer
+ESPERA_FECHAR = 8   # segundos sem janela até valer como fechada (trocar de página leva menos que isso)
+ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
+
+
+class SoDesteComputador:
+    """Recusa pedido que não veio deste computador ou que outro site mandou o navegador fazer."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            cabecalhos = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            destino = cabecalhos.get("host", "")
+            origem = cabecalhos.get("origin")
+            de_fora = origem is not None and urlsplit(origem).netloc != destino
+            if destino.rsplit(":", 1)[0] not in LOCAIS or (de_fora and scope["method"] not in ("GET", "HEAD")):
+                return await JSONResponse({"detail": "Este sistema só atende o próprio computador"}, 403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+class Programa:
+    """Estado do programa aberto. Existe também quando o sistema roda pelo código, mas aí só os ajustes funcionam."""
+
+    def __init__(self):
+        self.endereco = "http://127.0.0.1:8000/"
+        self.perguntar_instalar = False
+        self.veio_de = ""
+        self.estado = {"fase": "parado", "pct": 0, "mensagem": ""}
+        self.trava = threading.Lock()
+        self.janelas = 0
+        self.teve_janela = False
+        self.sem_janela_desde = time.monotonic()
+        self.fim = threading.Event()
+        self.bandeja = Bandeja(config.NOME, "SistemaDeChamadosRelogio", self.abrir_janela, self.fim.set)
+
+    # ---------- janela e relógio ----------
+
+    def esperar_janela(self):
+        self.sem_janela_desde = time.monotonic() + ESPERA_ABRIR - ESPERA_FECHAR
+
+    def abrir_janela(self):
+        self.esperar_janela()
+        janelas.mostrar_ou_abrir(self.endereco)
+
+    def janela_abriu(self):
+        with self.trava:
+            self.janelas += 1
+            self.teve_janela = True
+
+    def janela_fechou(self):
+        with self.trava:
+            self.janelas -= 1
+            self.sem_janela_desde = time.monotonic()
+
+    def sem_janela(self):
+        return not self.janelas and time.monotonic() - self.sem_janela_desde > ESPERA_FECHAR
+
+    def fica_no_relogio(self):
+        return config.carregar()["relogio"] == "sim" and not self.perguntar_instalar
+
+    def cuidar(self):
+        """Segura o programa aberto: até a janela fechar, ou até 'Sair' se ele fica ao lado do relógio."""
+        if self.fica_no_relogio():
+            self.bandeja.mostrar()
+        proxima_busca = time.monotonic() + 60
+        while not self.fim.wait(1):
+            if not self.sem_janela() or self.estado["fase"] in ("baixando", "pronto"):
+                continue
+            if not self.bandeja.visivel:
+                break
+            self._avisar_relogio()
+            if time.monotonic() > proxima_busca:
+                proxima_busca = time.monotonic() + ENTRE_BUSCAS
+                self._atualizar_sozinho()
+        self.bandeja.esconder()
+        janelas.fechar_anteriores()
+        time.sleep(0.5)  # dá tempo de o ícone sumir
+
+    def _avisar_relogio(self):
+        if self.teve_janela and not config.carregar()["avisou_relogio"]:
+            config.salvar(avisou_relogio="sim")
+            self.bandeja.avisar("O Sistema de Chamados continua aberto",
+                                "Clique no ícone para abrir. Para sair de vez: botão direito no ícone > Sair.")
+
+    # ---------- atualização ----------
+
+    def _atualizar_sozinho(self):
+        """Com a janela fechada, troca de versão sem incomodar. Sem internet, tenta de novo mais tarde."""
+        if config.carregar()["atualizar_sozinho"] == "sim" and instalar.esta_instalado():
+            self.atualizar({})
+
+    def versao(self, _dados):
+        info = atualizar.procurar()
+        return {"versao": info["versao"], "nova": info["nova"]}
+
+    def atualizar(self, _dados):
+        with self.trava:
+            if self.estado["fase"] in ("baixando", "pronto"):
+                return self.estado
+            self.estado = {"fase": "baixando", "pct": 0, "mensagem": ""}
+        reabrir_com = [] if self.janelas else [instalar.SEGUNDO_PLANO]  # a janela se fecha sozinha antes do fim
+        threading.Thread(target=self._instalar_versao, args=(reabrir_com,), daemon=True).start()
+        return self.estado
+
+    def _instalar_versao(self, reabrir_com):
+        try:
+            nova = atualizar.instalar(lambda pct: self.estado.update(pct=pct))
+        except Exception as erro:  # qualquer falha precisa aparecer na tela
+            self.estado = {"fase": "erro", "pct": 0, "mensagem": str(erro)}
+            return
+        if nova is None:
+            self.estado = {"fase": "em-dia", "pct": 100, "mensagem": ""}
+            return
+        self.estado = {"fase": "pronto", "pct": 100, "mensagem": nova}
+        time.sleep(2.5)  # dá tempo de a página mostrar o aviso
+        self.bandeja.esconder()
+        time.sleep(0.5)
+        atualizar.reabrir(argumentos=reabrir_com)
+        os._exit(0)
+
+    def progresso(self, _dados):
+        return self.estado
+
+    # ---------- ajustes e instalação ----------
+
+    def mudar_config(self, dados):
+        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato")}
+        novo = config.salvar(**aceitos)
+        if "relogio" in aceitos and instalar.no_exe():
+            self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()
+        return novo
+
+    def mudar_inicio(self, dados):
+        if not instalar.esta_instalado():
+            raise RuntimeError("instale o programa primeiro")
+        instalar.mudar_inicio(dados.get("quando"))
+        return {"ok": True}
+
+    def instalar_programa(self, dados):
+        fechar_outro(self.endereco)
+        exe = instalar.instalar(bool(dados.get("area")), str(dados.get("inicio", "nao")))
+        atualizar.reabrir(exe, self.veio_de)
+        threading.Timer(3, self.fim.set).start()
+        return {"ok": True}
+
+    def so_abrir(self, _dados):
+        self.perguntar_instalar = False
+        if self.fica_no_relogio():
+            self.bandeja.mostrar()
+        return {"ok": True}
+
+    def sair(self, _dados):
+        self.fim.set()
+        return {"ok": True}
+
+    def abrir_pasta(self, _dados):
+        if not hasattr(os, "startfile"):
+            raise RuntimeError(f"os dados estão em {config.pasta_dados()}")
+        os.startfile(config.pasta_dados())
+        return {"ok": True}
+
+
+programa = Programa()
+
+
+def criar_rotas(obter_conexao):
+    rotas = APIRouter(prefix="/programa", include_in_schema=False)
+    acoes = {"config": programa.mudar_config, "inicio": programa.mudar_inicio, "instalar": programa.instalar_programa,
+             "so-abrir": programa.so_abrir, "sair": programa.sair, "versao": programa.versao, "atualizar": programa.atualizar,
+             "progresso": programa.progresso, "abrir-pasta": programa.abrir_pasta}
+
+    @rotas.get("/identidade")
+    def identidade():
+        return {"programa": IDENTIDADE, "versao": __version__}
+
+    @rotas.get("/vivo")
+    async def vivo():
+        """Conexão que fica aberta enquanto a janela existir. Quando ela cai, a janela fechou."""
+        async def acompanhar():
+            programa.janela_abriu()
+            try:
+                while not programa.fim.is_set():
+                    yield ": aberto\n\n"
+                    await asyncio.sleep(1.5)
+            finally:
+                programa.janela_fechou()
+        return StreamingResponse(acompanhar(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+    @rotas.post("/trazer-banco")
+    async def trazer_banco(pedido: Request, con=Depends(obter_conexao)):
+        """Traz os chamados de um chamados.db de outra pasta, enquanto este ainda não tem nenhum."""
+        if banco.listar(con):
+            raise HTTPException(409, "já existem chamados aqui")
+        arquivo = Path(tempfile.mkdtemp(prefix="chamados-")) / "chamados.db"
+        try:
+            arquivo.write_bytes(await pedido.body())
+            banco.copiar(arquivo, con)
+        except ValueError as erro:
+            raise HTTPException(400, str(erro)) from erro
+        finally:
+            arquivo.unlink(missing_ok=True)
+            arquivo.parent.rmdir()
+        maquinas.sincronizar(con, de_novo=True)
+        return {"chamados": len(banco.listar(con))}
+
+    @rotas.post("/{acao}")
+    def executar(acao: str, dados: dict = Body(default={})):
+        if acao not in acoes:
+            raise HTTPException(404, "ação desconhecida")
+        try:
+            return acoes[acao](dados)
+        except Exception as erro:
+            raise HTTPException(500, str(erro)) from erro
+
+    return rotas
+
+
+# ---------- um programa só ----------
+
+def _chamar(endereco, caminho, dados=None):
+    pedido = urllib.request.Request(endereco + "programa/" + caminho, json.dumps(dados).encode() if dados is not None else None,
+                                    {"Content-Type": "application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(pedido, timeout=3) as resposta:
+        return json.load(resposta)
+
+
+def e_o_programa(endereco):
+    try:
+        return _chamar(endereco, "identidade").get("programa") == IDENTIDADE
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def ja_aberto(portas):
+    return next((e for e in (f"http://127.0.0.1:{p}/" for p in portas) if e_o_programa(e)), "")
+
+
+def fechar_outro(meu, portas=range(8000, 8010)):
+    """Antes de instalar por cima ou remover, fecha o programa que estiver aberto."""
+    for porta in portas:
+        endereco = f"http://127.0.0.1:{porta}/"
+        if endereco != meu and e_o_programa(endereco):
+            _chamar(endereco, "sair", {})
+            for _ in range(20):
+                time.sleep(0.5)
+                if not e_o_programa(endereco):
+                    break
+            time.sleep(2)  # o arquivo do programa ainda demora um pouco para ser solto

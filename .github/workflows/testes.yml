@@ -8,7 +8,7 @@ jobs:
   testes:
     strategy:
       matrix:
-        os: [ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -17,3 +17,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -v
+      # Gera o .exe e usa o programa de verdade: instala, abre, fica ao lado do relógio, atualiza e remove.
+      - if: runner.os == 'Windows'
+        run: |
+          pip install pyinstaller
+          python ferramentas/dados_do_exe.py
+          pyinstaller --onefile --noconsole --icon docs/icone.ico --version-file dados_do_exe.txt --name SistemaDeChamados executavel.py
+          python tests/exe_no_windows.py

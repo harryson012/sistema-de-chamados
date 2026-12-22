@@ -6,3 +6,4 @@ __pycache__/
 build/
 dist/
 *.spec
+dados_do_exe.txt

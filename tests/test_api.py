@@ -9,7 +9,7 @@ from app.main import app, conexao
 def cliente(tmp_path):
     con = banco.conectar(str(tmp_path / "teste.db"))
     app.dependency_overrides[conexao] = lambda: con
-    yield TestClient(app)
+    yield TestClient(app, base_url="http://127.0.0.1:8000")
     app.dependency_overrides.clear()
     con.close()
 
