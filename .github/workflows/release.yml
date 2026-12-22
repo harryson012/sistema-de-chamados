@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       versao:
-        description: "Versão a publicar (ex.: v1.1.0)"
+        description: "Versão a publicar (ex.: v1.2.0)"
         required: true
-        default: "v1.1.0"
+        default: "v1.2.0"
   push:
     tags: ["v*"]
 
@@ -27,6 +27,8 @@ jobs:
       - run: pip install -r requirements-dev.txt pyinstaller
       - run: python -m pytest -v
       - run: pyinstaller --onefile --name SistemaDeChamados executavel.py
+      # Só publica se o .exe abrir e funcionar.
+      - run: python tests/exe_no_windows.py
       - uses: actions/upload-artifact@v4
         with:
           name: SistemaDeChamados

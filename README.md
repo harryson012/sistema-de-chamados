@@ -8,9 +8,17 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ![Tela do sistema de chamados](docs/tela.png)
 
+![Máquinas recebidas do inventário](docs/maquinas.png)
+
 ## A tela
 
 Em http://127.0.0.1:8000/ fica o painel: totais por status, tempo médio de resolução, gráfico por prioridade, formulário para abrir chamado, filtro por status e botões para atender e fechar cada chamado. A tela é gerada no servidor, sem JavaScript, e usa as mesmas regras e o mesmo banco da API.
+
+## Máquinas do inventário
+
+O [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) envia os computadores, tablets e celulares da equipe para cá, em **Ajustes > Sistema de chamados**. Eles aparecem na página **Máquinas**, com modelo, número de série, alertas e chamados pendentes, e podem ser escolhidos ao abrir um chamado.
+
+O sistema não tem login e por isso só atende o próprio computador. O inventário precisa rodar no mesmo computador, e envia de uma vez todas as máquinas da pasta da equipe.
 
 ## Por que este projeto
 
@@ -32,6 +40,8 @@ aberto  ──atender──▶  em_atendimento  ──fechar──▶  fechado
 | GET | `/chamados/{id}` | Mostra um chamado |
 | POST | `/chamados/{id}/atender` | Coloca em atendimento com o nome do técnico |
 | POST | `/chamados/{id}/fechar` | Fecha com a solução aplicada |
+| PUT | `/maquinas` | Recebe as máquinas do inventário (enviar de novo atualiza) |
+| GET | `/maquinas` | Lista as máquinas, com alertas e chamados pendentes |
 | GET | `/relatorio` | Total, quantidade por status e prioridade, tempo médio de resolução |
 
 Regras: título com pelo menos 3 letras, prioridade `baixa`, `media` ou `alta`, só chamado aberto pode ir para atendimento, chamado fechado não fecha de novo.
