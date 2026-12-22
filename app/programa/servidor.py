@@ -12,11 +12,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .. import __version__, banco, maquinas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
+from .fonte import WOFF2
 
 IDENTIDADE = "sistema-de-chamados"
 LOCAIS = ("127.0.0.1", "localhost")
@@ -148,7 +149,7 @@ class Programa:
     # ---------- ajustes e instalação ----------
 
     def mudar_config(self, dados):
-        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato")}
+        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico")}
         novo = config.salvar(**aceitos)
         if "relogio" in aceitos and instalar.no_exe():
             self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()
@@ -196,6 +197,10 @@ def criar_rotas(obter_conexao):
     @rotas.get("/identidade")
     def identidade():
         return {"programa": IDENTIDADE, "versao": __version__}
+
+    @rotas.get("/fonte.woff2")
+    def fonte():
+        return Response(WOFF2, media_type="font/woff2", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     @rotas.get("/vivo")
     async def vivo():

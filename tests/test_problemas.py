@@ -32,7 +32,7 @@ def test_um_clique_registra_os_problemas(cliente, tmp_path):
     c = cliente.get("/chamados/1").json()
     assert c["titulo"] == "PC-RH-01: disco cheio (96%) e mais 2 problemas" and c["prioridade"] == "alta" and c["solicitante"] == "Maria"
     assert "Memória de 4 GB" in c["descricao"] and "Controlador PCI" in c["descricao"] and c["maquina"] == "pc-abc123"
-    assert "Chamado 1</h2>" in abrir(cliente).text and len(cliente.get("/chamados").json()) == 1  # de novo: mostra o mesmo
+    assert "data-chamado='1'" in abrir(cliente).text and len(cliente.get("/chamados").json()) == 1  # de novo: mostra o mesmo
 
 
 def fila(cliente):
@@ -130,11 +130,11 @@ def test_titulo_nunca_passa_do_limite():
 
 
 def test_outro_site_nao_consegue_mandar(cliente):
-    assert cliente.post("/programa/config", json={"cor": "azul"}, headers={"Origin": "http://site.com"}).status_code == 403
+    assert cliente.post("/programa/config", json={"cor": "verde"}, headers={"Origin": "http://site.com"}).status_code == 403
     assert cliente.get("/", headers={"Host": "site.com"}).status_code == 403
     assert config.carregar()["cor"] == "padrao"
-    assert cliente.post("/programa/config", json={"cor": "azul"}, headers={"Origin": "http://127.0.0.1:8000"}).json()["cor"] == "azul"
-    assert 'data-cor="azul"' in cliente.get("/").text
+    assert cliente.post("/programa/config", json={"cor": "verde"}, headers={"Origin": "http://127.0.0.1:8000"}).json()["cor"] == "verde"
+    assert 'data-cor="verde"' in cliente.get("/").text
 
 
 def test_ajustes_e_instalacao(cliente):
@@ -142,6 +142,61 @@ def test_ajustes_e_instalacao(cliente):
     assert "Escolher o chamados.db" in cliente.get("/tela/ajustes").text
     assert "Instalar no computador" in pagina_instalacao(False) and cliente.get("/programa/identidade").json()["programa"] == "sistema-de-chamados"
     assert cliente.post("/programa/inicio", json={"quando": "fundo"}).status_code == 500
+
+
+def novo(cliente, titulo, prioridade, **mais):
+    return cliente.post("/chamados", json={"titulo": titulo, "descricao": "abc", "solicitante": "José, Estoque", "prioridade": prioridade, **mais}).json()["id"]
+
+
+def em_destaque(cliente, endereco="/"):
+    return cliente.get(endereco).text.split("data-chamado='")[1].split("'")[0]
+
+
+def test_o_mais_urgente_fica_em_destaque(cliente):
+    assert "Nenhum chamado aberto" in cliente.get("/").text
+    novo(cliente, "Mouse", "baixa"), novo(cliente, "Monitor", "media"), novo(cliente, "Outro monitor", "media")
+    assert em_destaque(cliente) == "2"  # mesma prioridade: quem espera há mais tempo
+    novo(cliente, "Servidor parado", "alta")
+    assert em_destaque(cliente) == "4" and em_destaque(cliente, "/?chamado=1") == "1"
+    assert "Voltar ao mais urgente" in cliente.get("/?chamado=1").text and "Voltar ao mais urgente" not in cliente.get("/").text
+    assert "O que foi feito" not in cliente.get("/").text and "O que foi feito" in cliente.get("/?chamado=4&acao=fechar").text
+
+
+def test_nome_de_quem_atende_e_pedido_uma_vez(cliente):
+    novo(cliente, "Mouse", "baixa"), novo(cliente, "Monitor", "media")
+    assert "Quem vai atender" in cliente.post("/ui/chamados/1/atender").text and cliente.get("/chamados/1").json()["status"] == "aberto"
+    assert "Harry está atendendo" in cliente.post("/ui/chamados/1/atender", data={"tecnico": " Harry "}).text
+    assert "Quem vai atender" not in cliente.get("/").text and "value='Harry'" in cliente.get("/tela/ajustes").text
+    cliente.post("/ui/chamados/2/atender")
+    assert cliente.get("/chamados/2").json()["tecnico"] == "Harry"
+
+
+def test_busca_em_tudo(cliente, tmp_path):
+    gravar(tmp_path, PC)
+    novo(cliente, "Impressora não imprime", "media"), novo(cliente, "Sem internet", "alta", maquina=None)
+    cliente.post("/chamados/2/fechar", json={"solucao": "Cabo trocado"})
+
+    def achar(termo):
+        tela = cliente.get("/tela/busca", params={"q": termo}).text
+        return [t for t in ("Impressora não imprime", "Sem internet", "PC-RH-01") if t in tela]
+    assert achar("NAO imprime") == ["Impressora não imprime"] and achar("cabo") == ["Sem internet"] and achar("optiplex") == ["PC-RH-01"]
+    assert achar("jose") == ["Impressora não imprime", "Sem internet"] and achar("nada disso") == [] and achar("") == []
+    assert "&lt;i&gt;" in cliente.get("/tela/busca", params={"q": "<i>"}).text and "“<i>”" not in cliente.get("/tela/busca", params={"q": "<i>"}).text
+
+
+def test_descricao_com_problemas_vira_lista(cliente, tmp_path):
+    from app.interface import _o_que_fazer
+    gravar(tmp_path, PC)
+    cliente.get("/")
+    cliente.post("/ui/chamados", data={"solicitante": "Ana", "descricao": "Está lento", "maquina": "pc-abc123", "problemas": ["disco", "memoria"]})
+    escrito, lista = _o_que_fazer(cliente.get("/chamados/1").json()["descricao"])
+    assert escrito == "Está lento" and [p for p, _ in lista] == ["Disco com 96% de uso", "Memória de 4 GB"]
+    assert _o_que_fazer("Só um texto\n\n\n\ncom linhas") == ("Só um texto\n\n\n\ncom linhas", [])
+
+
+def test_letra_vai_junto_com_o_programa(cliente):
+    resposta = cliente.get("/programa/fonte.woff2")
+    assert resposta.content[:4] == b"wOF2" and "/programa/fonte.woff2" in cliente.get("/").text
 
 
 def test_trazer_chamados_de_outra_pasta(cliente, tmp_path):

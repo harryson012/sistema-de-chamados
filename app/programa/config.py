@@ -6,11 +6,10 @@ import sys
 from pathlib import Path
 
 NOME = "Sistema de Chamados"
-CORES = {"padrao": "Petróleo", "roxo": "Roxo", "azul": "Azul", "verde": "Verde",
-         "vermelho": "Vermelho", "laranja": "Laranja", "rosa": "Rosa"}
+CORES = {"padrao": "Azul", "petroleo": "Petróleo", "roxo": "Roxo", "verde": "Verde", "vermelho": "Vermelho", "laranja": "Laranja", "rosa": "Rosa"}
 MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
-          "avisou_relogio": ""}
+          "avisou_relogio": "", "tecnico": ""}
 
 
 def pasta_dados():
@@ -46,6 +45,7 @@ def carregar():
     config = {k: salvo[k] if isinstance(salvo.get(k), str) else v for k, v in PADRAO.items()}
     if config["cor"] not in CORES:
         config["cor"] = "padrao"
+    config["tecnico"] = config["tecnico"].strip()[:80]
     if config["modo"] not in MODOS:
         config["modo"] = ""
     if not (config["dias_sem_contato"].isdigit() and 1 <= int(config["dias_sem_contato"]) <= 3650):

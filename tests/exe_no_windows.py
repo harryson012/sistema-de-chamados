@@ -177,8 +177,10 @@ chamado = pedir(url + "chamados")[-1]
 print(chamado["titulo"].encode("ascii", "replace").decode(), chamado["prioridade"])
 assert "disco cheio (97%) e pouca memória (4 GB)" in chamado["titulo"] and chamado["prioridade"] == "alta"
 assert "Este computador" not in pedir(url)  # saiu da fila
-pedir(url + "programa/config", {"cor": "azul"})
-assert 'data-cor="azul"' in pedir(url)
+assert f"data-chamado='{chamado['id']}'" in pedir(url)  # e ficou em destaque, com prioridade alta
+assert urllib.request.urlopen(url + "programa/fonte.woff2").read(4) == b"wOF2"
+pedir(url + "programa/config", {"cor": "verde"})
+assert 'data-cor="verde"' in pedir(url)
 ok("um clique registrou o chamado com os problemas da maquina")
 
 # 3. Janela e relógio

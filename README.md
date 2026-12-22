@@ -12,10 +12,11 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ## A tela
 
-- **Quadro:** a fila de problemas, os chamados abertos e os que estão em atendimento, lado a lado. Ao abrir o chamado, a máquina sai da fila e vira uma ficha em Abertos.
+- **Quadro:** o chamado mais urgente fica em destaque, com o tempo de espera, o que fazer e os botões **Atender** e **Fechar chamado**. Os outros vêm abaixo, e a fila de problemas das máquinas fica ao lado.
 - **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou.
 - **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um.
-- **Ajustes:** cor e modo claro ou escuro, início com o Windows, ícone ao lado do relógio e atualização sozinha.
+- **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento.
+- **Ajustes:** nome de quem atende, cor e modo claro ou escuro, início com o Windows, ícone ao lado do relógio e atualização sozinha.
 
 ## Chamado pronto a partir do inventário
 
@@ -31,7 +32,7 @@ No quadro ou em **Máquinas**, um clique em **Abrir chamado** registra o chamado
 | Driver desatualizado | há versão nova no Windows Update | baixa |
 | Sem contato | a máquina não roda o inventário há mais de 30 dias (muda em Ajustes) | média |
 
-Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele aparece na ficha e pode ser incluído no mesmo chamado. Depois de fechado o chamado, o problema só volta a aparecer se uma leitura nova da máquina ainda mostrar o defeito. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
+Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele aparece no chamado e pode ser incluído no mesmo chamado. Depois de fechado o chamado, o problema só volta a aparecer se uma leitura nova da máquina ainda mostrar o defeito. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
 
 O sistema não tem login e por isso só atende o próprio computador.
 
@@ -130,4 +131,4 @@ Python · FastAPI · Pydantic · SQLite · HTML e CSS · pytest · PyInstaller �
 
 ## Licença
 
-MIT
+MIT. A letra Public Sans, que vai junto com o programa, usa a licença SIL Open Font License (`docs/LICENCA-Public-Sans.txt`).
