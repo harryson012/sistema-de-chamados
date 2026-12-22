@@ -3,18 +3,21 @@
 import asyncio
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.request
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from .. import __version__, banco, maquinas
+from .. import __version__, banco, copias, maquinas, pedidos, problemas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
 from .fonte import WOFF2
@@ -23,6 +26,7 @@ IDENTIDADE = "sistema-de-chamados"
 LOCAIS = ("127.0.0.1", "localhost")
 ESPERA_ABRIR = 90   # segundos para a janela aparecer
 ESPERA_FECHAR = 8   # segundos sem janela até valer como fechada (trocar de página leva menos que isso)
+ENTRE_TAREFAS = 20  # segundos entre uma olhada nos pedidos e no inventário e outra
 ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
 
 
@@ -53,6 +57,9 @@ class Programa:
         self.estado = {"fase": "parado", "pct": 0, "mensagem": ""}
         self.trava = threading.Lock()
         self.janelas = 0
+        self.mudancas = 0  # a janela aberta se atualiza quando este número anda
+        self.erro_copia = ""
+        self.ocupado_com_tarefas = threading.Lock()
         self.teve_janela = False
         self.sem_janela_desde = time.monotonic()
         self.fim = threading.Event()
@@ -87,8 +94,11 @@ class Programa:
         """Segura o programa aberto: até a janela fechar, ou até 'Sair' se ele fica ao lado do relógio."""
         if self.fica_no_relogio():
             self.bandeja.mostrar()
-        proxima_busca = time.monotonic() + 60
+        proxima_busca, proxima_tarefa = time.monotonic() + 60, time.monotonic() + 3
         while not self.fim.wait(1):
+            if time.monotonic() > proxima_tarefa and not self.perguntar_instalar:
+                proxima_tarefa = time.monotonic() + ENTRE_TAREFAS
+                threading.Thread(target=self.fazer_tarefas, daemon=True).start()
             if not self.sem_janela() or self.estado["fase"] in ("baixando", "pronto"):
                 continue
             if not self.bandeja.visivel:
@@ -106,6 +116,62 @@ class Programa:
             config.salvar(avisou_relogio="sim")
             self.bandeja.avisar("O Sistema de Chamados continua aberto",
                                 "Clique no ícone para abrir. Para sair de vez: botão direito no ícone > Sair.")
+
+    # ---------- o que acontece sozinho ----------
+
+    def fazer_tarefas(self):
+        """Recebe os pedidos da equipe, avisa o que é novo e faz a cópia do dia."""
+        if not self.ocupado_com_tarefas.acquire(blocking=False):
+            return  # a rede está lenta e a vez anterior ainda não terminou
+        try:
+            with closing(banco.conectar()) as con:
+                avisos, tem_chamados = self._novidades_da_equipe(con), bool(banco.listar(con))
+            try:
+                if tem_chamados:
+                    copias.diaria(os.environ.get("CHAMADOS_DB", banco.CAMINHO_PADRAO))
+                self.erro_copia = ""
+            except (OSError, RuntimeError, sqlite3.Error) as erro:
+                self.erro_copia = str(erro) or "a pasta não está acessível"
+        except Exception:  # uma falha aqui não pode derrubar o programa
+            (config.pasta_dados() / "erro.log").write_text(traceback.format_exc(), encoding="utf-8")
+            avisos = []
+        finally:
+            self.ocupado_com_tarefas.release()
+        if config.carregar()["avisar"] == "sim":
+            for titulo, texto in avisos[:3]:
+                self.bandeja.avisar(titulo, texto)
+                self.fim.wait(7)  # o Windows mostra um aviso por vez
+
+    def _novidades_da_equipe(self, con):
+        limite = int(config.carregar()["dias_sem_contato"])
+        mudou = maquinas.sincronizar(con)
+        avisos = [("Pedido de ajuda urgente" if c["prioridade"] == "alta" else "Novo pedido de ajuda", f"{c['solicitante']}: {c['titulo']}")
+                  for c in pedidos.receber(con, limite)]
+        pedidos.responder(con)
+        fila = problemas.na_fila(banco.listar_maquinas(con), limite)
+        agora = {f"{m['identidade']}|{p['codigo']}": (m, p) for m, novos in fila for p in novos}
+        arquivo = config.pasta_dados() / "avisados.json"
+        antes = config.ler_json(arquivo).get("fila")
+        if antes is None or set(antes) != set(agora):
+            config.gravar_json(arquivo, {"fila": sorted(agora)})
+            mudou = True
+        if antes is not None:  # na primeira vez, a fila inteira seria novidade
+            novos = [agora[k] for k in agora if k not in antes]
+            nomes = {m["identidade"]: m["nome"] or m["modelo"] for m, _ in novos}
+            if len(nomes) == 1:
+                avisos.append((f"Problema em {next(iter(nomes.values()))}"[:63], "; ".join(p["texto"].split(". ")[0] for _, p in novos)))
+            elif nomes:
+                avisos.append((f"{len(nomes)} máquinas com problema novo", ", ".join(nomes.values())))
+        if avisos or mudou:
+            self.mudancas += 1
+        return avisos
+
+    def copiar_agora(self, dados):
+        if "pasta" in dados:
+            copias.escolher(dados["pasta"])
+        copias.copiar(os.environ.get("CHAMADOS_DB", banco.CAMINHO_PADRAO))
+        self.erro_copia = ""
+        return {"pasta": str(copias.pasta())}
 
     # ---------- atualização ----------
 
@@ -149,7 +215,7 @@ class Programa:
     # ---------- ajustes e instalação ----------
 
     def mudar_config(self, dados):
-        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico")}
+        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico", "avisar")}
         novo = config.salvar(**aceitos)
         if "relogio" in aceitos and instalar.no_exe():
             self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()
@@ -192,7 +258,7 @@ def criar_rotas(obter_conexao):
     rotas = APIRouter(prefix="/programa", include_in_schema=False)
     acoes = {"config": programa.mudar_config, "inicio": programa.mudar_inicio, "instalar": programa.instalar_programa,
              "so-abrir": programa.so_abrir, "sair": programa.sair, "versao": programa.versao, "atualizar": programa.atualizar,
-             "progresso": programa.progresso, "abrir-pasta": programa.abrir_pasta}
+             "progresso": programa.progresso, "abrir-pasta": programa.abrir_pasta, "copiar": programa.copiar_agora}
 
     @rotas.get("/identidade")
     def identidade():
@@ -207,9 +273,11 @@ def criar_rotas(obter_conexao):
         """Conexão que fica aberta enquanto a janela existir. Quando ela cai, a janela fechou."""
         async def acompanhar():
             programa.janela_abriu()
+            visto = programa.mudancas
             try:
                 while not programa.fim.is_set():
-                    yield ": aberto\n\n"
+                    yield ": aberto\n\n" if visto == programa.mudancas else "event: mudou\ndata: 1\n\n"
+                    visto = programa.mudancas
                     await asyncio.sleep(1.5)
             finally:
                 programa.janela_fechou()

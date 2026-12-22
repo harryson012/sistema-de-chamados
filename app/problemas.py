@@ -74,3 +74,9 @@ def montar_chamado(maquina, problemas):
     except ValueError:
         pass
     return titulo[:120], "\n".join(linhas), max((p["prioridade"] for p in problemas), key=PESO.get)
+
+
+def na_fila(maquinas, limite_dias):
+    """[(máquina, problemas sem chamado)] das máquinas que não têm chamado aberto."""
+    pares = ((m, sem_chamado(da_maquina(m, limite_dias), m)) for m in maquinas if not m["chamado_pendente"])
+    return [(m, novos) for m, novos in pares if novos]

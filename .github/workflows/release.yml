@@ -9,7 +9,7 @@ on:
       versao:
         description: "Versão a publicar (ex.: v1.2.0)"
         required: true
-        default: "v1.5.0"
+        default: "v1.6.0"
   push:
     tags: ["v*"]
 

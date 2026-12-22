@@ -15,13 +15,13 @@ import unicodedata
 from datetime import datetime
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Depends, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import NOVIDADES, __version__, banco, maquinas as inventario, problemas as regras, relatorio
+from . import NOVIDADES, __version__, banco, copias, maquinas as inventario, planilha, problemas as regras, relatorio
 from .programa import atualizar, config, instalar
 from .programa.servidor import programa
-from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_INSTALAR,
+from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_ANOTAR, SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_INSTALAR,
                               SCRIPT_MODO, icone)
 
 NOMES_PRIORIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
@@ -214,7 +214,16 @@ def _o_que_fazer(descricao):
     return re.sub(r"\n{3,}", "\n\n", escrito).strip() if problemas else descricao, problemas
 
 
-def _destaque(c, por_codigo, acao, mais_urgente, tecnico):
+def _anotacoes(notas):
+    return "<ul class='anotacoes'>" + "".join(f"<li><span class='suave'>{_e(n['autor'])}, {_dia(n['criado_em'])}</span>{_e(n['texto'])}</li>" for n in notas) + "</ul>"
+
+
+def _prints(anexos):
+    return "<div class='prints'>" + "".join(
+        f"<a href='/ui/anexos/{a['id']}' target='_blank' rel='noopener'><img src='/ui/anexos/{a['id']}' alt='{_e(a['nome'])}, {_dia(a['criado_em'])}'></a>" for a in anexos) + "</div>"
+
+
+def _destaque(c, por_codigo, acao, mais_urgente, tecnico, notas=(), anexos=()):
     m = por_codigo.get(c["maquina"])
     escrito, problemas = _o_que_fazer(c["descricao"])
     fechado, atendendo = c["status"] == "fechado", c["status"] == "em_atendimento"
@@ -229,6 +238,10 @@ def _destaque(c, por_codigo, acao, mais_urgente, tecnico):
         linhas.append(("O que fazer", "<ul>" + "".join(f"<li><b>{_e(p)}:</b> {_e(f)}</li>" for p, f in problemas) + "</ul>", ""))
     if fechado:
         linhas += [("O que foi feito", _e(c["solucao"]), " class='texto'"), ("Fechado em", _data(c["fechado_em"]) + (f", por {_e(c['tecnico'])}" if c["tecnico"] else ""), "")]
+    if anexos:
+        linhas.append(("Prints", _prints(anexos), ""))
+    if notas:
+        linhas.append(("Anotações", _anotacoes(notas), ""))
     detalhes = "".join(f"<dt>{t}</dt><dd{classe}>{v}</dd>" for t, v, classe in linhas)
     if fechado:
         relogio = ("Resolvido em", _tempo(relatorio.minutos_entre(c["aberto_em"], c["fechado_em"])))
@@ -240,9 +253,19 @@ def _destaque(c, por_codigo, acao, mais_urgente, tecnico):
         fora = (f"<div class='fora'><p><b>{_quantos(len(m['novos']), 'problema novo', 'problemas novos')} nesta máquina:</b> {_e('; '.join(map(_curto, m['novos'])))}</p>"
                 f"<form method='post' action='/ui/chamados/{c['id']}/incluir'><button class='btn'>Incluir neste chamado</button></form></div>")
     voltar = "<a class='btn grande' href='/'>Voltar ao mais urgente</a>" if mais_urgente and mais_urgente["id"] != c["id"] else ""
+    if fechado and not voltar:
+        voltar = "<a class='btn grande' href='/'>Voltar ao quadro</a>"
     aqui = f"/?chamado={c['id']}"
-    if fechado:
-        acoes = "<div class='botoes'>" + (voltar or "<a class='btn grande' href='/'>Voltar ao quadro</a>") + "</div>"
+    extras = f"<p class='extras'><a href='{aqui}&acao=anotar'>Anotar ou anexar print</a><a href='{aqui}&acao=corrigir'>Corrigir chamado</a></p>"
+    if acao == "anotar":
+        extras = ""
+        acoes = (f"<form method='post' action='/ui/chamados/{c['id']}/anotar' enctype='multipart/form-data' id='anotar'><label>Anotação<textarea class='campo' name='texto' maxlength='5000' autofocus "
+                 f"placeholder='Ex.: peça pedida, chega na quinta'></textarea></label><label>Print (opcional)<input class='campo' type='file' name='imagem' id='imagem' accept='image/png,image/jpeg,image/gif,image/webp'>"
+                 f"<span class='suave' id='colar'>Para usar um print que você acabou de tirar, aperte Ctrl+V aqui.</span></label>"
+                 f"<div class='botoes'><button class='btn acao grande'>Salvar anotação</button><a class='btn grande' href='{aqui}'>Cancelar</a></div></form>")
+    elif fechado:
+        acoes = (f"<form method='post' action='/ui/chamados/{c['id']}/reabrir'><div class='botoes'>{voltar}"
+                 f"<button class='btn grande'>Reabrir chamado</button></div></form>")
     elif atendendo or acao == "fechar":
         cancelar = voltar if atendendo else f"<a class='btn grande' href='{aqui}'>Cancelar</a>"
         acoes = (f"<form method='post' action='/ui/chamados/{c['id']}/fechar'><label>O que foi feito<textarea class='campo' name='solucao' placeholder='Ex.: limpeza do disco, 40 GB liberados' "
@@ -255,7 +278,7 @@ def _destaque(c, por_codigo, acao, mais_urgente, tecnico):
         acoes = (f"<form method='post' action='/ui/chamados/{c['id']}/atender'><div class='botoes'><button class='btn acao grande' title='Atender como {_e(tecnico)}'>Atender</button>"
                  f"<a class='btn grande' href='{aqui}&acao=fechar'>Fechar chamado</a>{voltar}</div></form>")
     return f"""<section class='foco' id='destaque' data-chamado='{c['id']}'><div class='foco-topo'><div><div class='selos'>{selo}{alta}<span class='suave'>Chamado {c['id']}</span></div><h1>{_e(c['titulo'])}</h1><dl>{detalhes}</dl></div>
-<div class='relogio'>{relogio[0]}<b>{relogio[1]}</b></div></div>{fora}{acoes}</section>"""
+<div class='relogio'>{relogio[0]}<b>{relogio[1]}</b></div></div>{fora}{acoes}{extras}</section>"""
 
 
 def _escolha_maquina(maquinas, escolhida, desta):
@@ -281,7 +304,19 @@ def _gaveta_abrir(maquinas, escolhida, desta):
 <button class='btn acao grande'>Abrir chamado</button></form></aside>"""
 
 
-def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, abrir=False, maquina=None, acao=""):
+def _gaveta_corrigir(c, conhecidas):
+    maquinas = {"": "Nenhuma", **{m["identidade"]: _nome_maquina(m) for m in conhecidas if m["na_lista"] or m["identidade"] == c["maquina"]}}
+    maquina = f"<label>Máquina<select class='campo' name='maquina'>{_opcoes(maquinas, c['maquina'] or '')}</select></label>" if len(maquinas) > 1 else ""
+    solucao = f"<label>O que foi feito<textarea class='campo' name='solucao' minlength='3' required>{_e(c['solucao'])}</textarea></label>" if c["status"] == "fechado" else ""
+    return f"""<aside class='gaveta'><header><h2>Corrigir chamado {c['id']}</h2><a class='btn fechar' href='/?chamado={c['id']}'>Cancelar</a></header><form method='post' action='/ui/chamados/{c['id']}/corrigir'>
+<label>Título<input class='campo' name='titulo' minlength='3' maxlength='120' required value='{_e(c['titulo'])}'></label>
+<label>Descrição<textarea class='campo alta-caixa' name='descricao' minlength='3' required>{_e(c['descricao'])}</textarea></label>
+<label>Solicitante<input class='campo' name='solicitante' required minlength='2' value='{_e(c['solicitante'])}'></label>{maquina}
+<label>Prioridade<select class='campo' name='prioridade'>{_opcoes(NOMES_PRIORIDADE, c['prioridade'])}</select></label>{solucao}
+<button class='btn acao grande'>Salvar correção</button></form></aside>"""
+
+
+def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, abrir=False, maquina=None, acao="", extras=None):
     """O quadro. 'conhecidas' inclui as máquinas que já saíram do inventário, porque os chamados delas continuam."""
     por_codigo = {m["identidade"]: m for m in _com_problemas(conhecidas)}
     maquinas = [m for m in conhecidas if m["na_lista"]]
@@ -294,7 +329,8 @@ def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, a
     ids = {c["id"] for c in todos}
     aviso = (f"<p class='nota erro' role='alert'>{_e(erro)}</p>" if erro else f"<p class='nota' role='status'>Chamado {novo} aberto.</p>" if novo in ids
              else f"<p class='nota' role='status'>Chamado {fechou} fechado. <a href='/tela/fechados'>Ver os fechados</a></p>" if fechou in ids else "")
-    destaque = _destaque(foco, por_codigo, acao, mais_urgente, config.carregar()["tecnico"]) if foco else (
+    notas, anexos = extras(foco["id"]) if foco and extras else ((), ())
+    destaque = _destaque(foco, por_codigo, acao, mais_urgente, config.carregar()["tecnico"], notas, anexos) if foco else (
         "<section class='foco' id='destaque'><div><h1>Nenhum chamado aberto</h1><p>" + ("Escolha uma máquina da fila ao lado para abrir um chamado." if fila else "Quando alguém precisar de ajuda, clique em Abrir chamado.") + "</p></div></section>")
 
     def lista(nome, chamados):
@@ -302,11 +338,13 @@ def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, a
         return f"<section class='linhas'><h2>{nome}</h2>{''.join(_item(c, por_codigo, novo) for c in resto)}</section>" if resto else ""
     vazio = ("Nenhuma máquina com problema sem chamado." if maquinas else
              "Os problemas aparecem aqui sozinhos quando o Inventário de Máquinas 1.7.0 ou mais novo roda neste computador.")
-    corpo = f"""<main class='tela com-lado'><div class='trabalho'>{aviso}{destaque}{lista('Abertos, esperando atendimento', abertos)}{lista('Em atendimento', atendendo)}<p class='nada suave' hidden>Nada nesta tela. Aperte Enter para procurar em tudo.</p></div>
+    corpo = f"""<main class='tela com-lado' data-ao-vivo><div class='trabalho'>{aviso}{destaque}{lista('Abertos, esperando atendimento', abertos)}{lista('Em atendimento', atendendo)}<p class='nada suave' hidden>Nada nesta tela. Aperte Enter para procurar em tudo.</p></div>
 <aside class='lado'><h2>Fila de problemas</h2><p>{_quantos(len(fila), 'máquina', 'máquinas') + ' sem chamado' if fila else vazio}</p>{''.join(_maquina_na_fila(m, desta) for m in fila)}</aside></main>"""
     if abrir or maquina:
         corpo += _gaveta_abrir(maquinas, maquina, desta)
-    return _moldura(corpo, "/", [SCRIPT_BUSCA, SCRIPT_FORMULARIO])
+    elif acao == "corrigir" and foco:
+        corpo += _gaveta_corrigir(foco, conhecidas)
+    return _moldura(corpo, "/", [SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_ANOTAR])
 
 
 # ---------- Fechados, Máquinas e Busca ----------
@@ -327,8 +365,11 @@ def pagina_fechados(todos):
     lista = f"<section class='linhas'>{''.join(map(_item_fechado, fechados))}</section>" if fechados else "<p>Nenhum chamado fechado ainda. Eles vêm para cá quando você clica em Fechar chamado.</p>"
     totais = "".join(f"<div class='total'>{nome}<b>{n}</b></div>" for nome, n in [
         ("Fechados", len(fechados)), *((f"Prioridade {n.lower()}", sum(c["prioridade"] == k for c in fechados)) for k, n in NOMES_PRIORIDADE.items())])
+    meses = "".join(f"<option value='{m}'>{planilha.nome_do_mes(m)}</option>" for m in planilha.meses(todos))
+    excel = f"""<form class='excel' action='/tela/relatorio.xlsx' data-baixa><label>Relatório em Excel<select class='campo' name='mes'>{meses}<option value=''>Todo o período</option></select></label>
+<button class='btn'>Baixar em Excel</button></form>""" if meses else ""
     corpo = f"""<main class='tela com-lado'><div class='trabalho' style='gap:20px'><h1>Chamados fechados</h1>{lista}<p class='nada suave' hidden>Nenhum fechado com esse texto. Aperte Enter para procurar em tudo.</p></div>
-<aside class='lado'><div class='relogio'>Tempo médio até resolver<b>{_tempo(relatorio.gerar(todos)['tempo_medio_resolucao_min'])}</b></div>{totais}</aside></main>"""
+<aside class='lado'><div class='relogio'>Tempo médio até resolver<b>{_tempo(relatorio.gerar(todos)['tempo_medio_resolucao_min'])}</b></div>{totais}{excel}</aside></main>"""
     return _moldura(corpo, "/tela/fechados", [SCRIPT_BUSCA])
 
 
@@ -408,10 +449,20 @@ def pagina_ajustes(tem_chamados):
 
     def marcado(chave):
         return " checked" if ajustes[chave] == "sim" else ""
-    trazer = "" if tem_chamados else """<section><h2>Chamados da versão antiga</h2><div>
-<p>Até a versão 1.2.0, os chamados ficavam no arquivo chamados.db, na pasta do programa. Escolha esse arquivo para continuar de onde parou.</p>
-<button class='btn' id='trazer'>Escolher o chamados.db</button><input type='file' id='arquivo' accept='.db' hidden>
+    trazer = "" if tem_chamados else """<section><h2>Trazer chamados</h2><div>
+<p>Escolha uma cópia de segurança, ou o arquivo chamados.db de outro computador ou da versão antiga, para continuar de onde parou.</p>
+<button class='btn' id='trazer'>Escolher o arquivo .db</button><input type='file' id='arquivo' accept='.db' hidden>
 <p class='recado' id='r-trazer' role='status'></p></div></section>"""
+    ultima = copias.ultima()
+    if programa.erro_copia:
+        situacao = f"<span class='alta'>A cópia de hoje falhou: {_e(programa.erro_copia)}.</span> "
+    else:
+        situacao = ""
+    situacao += f"Última cópia: {_dia(ultima.isoformat())}." if ultima else "Nenhuma cópia ainda."
+    fora = "" if ajustes["pasta_copia"] else "<p>As cópias estão neste mesmo computador. Se ele estragar, elas vão junto: escolha uma pasta da rede, do OneDrive ou de um pendrive.</p>"
+    copia = f"""<section><h2>Cópia de segurança</h2><div><p>Uma cópia de todos os chamados por dia, com prints e anotações. Ficam as últimas {copias.QUANTAS}.</p>
+<label for='pasta-copia'>Pasta das cópias</label><input class='campo larga' id='pasta-copia' value='{_e(ajustes['pasta_copia'])}' placeholder='{_e(config.pasta_dados() / 'copias')}'>{fora}
+<div class='botoes'><button class='btn' id='copiar'>Salvar e copiar agora</button></div><p id='r-copia' role='status'>{situacao}</p></div></section>"""
     corpo = f"""<main class='tela'><div class='trabalho' style='gap:20px'><h1>Ajustes</h1><div class='ajustes'>
 <section><h2>Cor do programa</h2><div><div class='cores'>{cores}</div><div class='em-linha'><label for='modo'>Modo</label>
 <select class='campo' id='modo'>{_opcoes(config.MODOS, ajustes['modo'])}</select></div><p class='recado' id='r-aparencia' role='status'></p></div></section>
@@ -422,9 +473,10 @@ def pagina_ajustes(tem_chamados):
 <select class='campo' id='inicio'{'' if instalado else ' disabled'}>{_opcoes(instalar.INICIOS, instalar.ler_inicio())}</select>
 <label class='marcar'><input type='checkbox' id='relogio'{marcado('relogio')}> Continuar ao lado do relógio quando eu fechar a janela</label>
 <label class='marcar'><input type='checkbox' id='atualizar-sozinho'{marcado('atualizar_sozinho')}{'' if instalado else ' disabled'}> Atualizar sozinho quando a janela estiver fechada</label>
+<label class='marcar'><input type='checkbox' id='avisar'{marcado('avisar')}> Avisar ao lado do relógio quando chegar um pedido de ajuda ou uma máquina tiver problema novo</label>
 <p class='recado' id='r-inicio' role='status'></p></div></section>
 <section><h2>Máquina sem contato</h2><div><div class='em-linha'>Vira problema depois de <input class='campo curto' type='number' id='dias' min='1' max='3650' value='{_e(ajustes['dias_sem_contato'])}' aria-label='Dias sem contato'>
-dias sem o inventário rodar nela</div><p class='recado' id='r-dias' role='status'></p></div></section>{trazer}
+dias sem o inventário rodar nela</div><p class='recado' id='r-dias' role='status'></p></div></section>{copia}{trazer}
 <section><h2>Sobre</h2><div><p>Versão {__version__}, {'instalado neste computador' if instalado else 'aberto sem instalar'}. O sistema só atende este computador, no endereço {_e(programa.endereco)}</p>
 <div class='botoes'><button class='btn' id='abrir-pasta'>Abrir a pasta dos dados</button><a class='btn' href='/docs' target='_blank'>Documentação da API</a></div><p class='recado' id='r-sobre' role='status'></p></div></section></div></div></main>"""
     return _moldura(corpo, "/tela/ajustes", [SCRIPT_AJUSTES])
@@ -458,11 +510,28 @@ def criar_rotas(obter_conexao):
         if programa.perguntar_instalar:
             return pagina_instalacao(instalar.exe_instalado().exists())
         inventario.sincronizar(con)
-        return pagina(banco.listar(con), banco.listar_maquinas(con, todas=True), erro, chamado, novo, fechou, abrir, maquina, acao)
+        return pagina(banco.listar(con), banco.listar_maquinas(con, todas=True), erro, chamado, novo, fechou, abrir, maquina, acao,
+                      lambda i: (banco.anotacoes(con, i), banco.anexos(con, i)))
 
     @router.get("/tela/fechados", response_class=HTMLResponse)
     def fechados(con=Depends(obter_conexao)):
         return pagina_fechados(banco.listar(con))
+
+    @router.get("/tela/relatorio.xlsx")
+    def excel(mes: str = "", con=Depends(obter_conexao)):
+        todos = banco.listar(con)
+        if mes and mes not in planilha.meses(todos):
+            raise HTTPException(404, "Não há chamados nesse mês")
+        nomes = {m["identidade"]: _nome_maquina(m) for m in banco.listar_maquinas(con, todas=True)}
+        return Response(planilha.gerar(todos, nomes, mes), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="chamados-{mes or "todos"}.xlsx"'})
+
+    @router.get("/ui/anexos/{anexo_id}")
+    def ver_anexo(anexo_id: int, con=Depends(obter_conexao)):
+        a = banco.buscar_anexo(con, anexo_id)
+        if not a:
+            raise HTTPException(404, "Anexo não encontrado")
+        return Response(a["dados"], media_type=a["tipo"], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"})
 
     @router.get("/tela/maquinas", response_class=HTMLResponse)
     def maquinas(con=Depends(obter_conexao)):
@@ -548,5 +617,41 @@ def criar_rotas(obter_conexao):
             return _voltar("Não foi possível fechar esse chamado.")
         banco.fechar(con, chamado_id, solucao.strip())
         return _voltar(fechou=chamado_id)
+
+    @router.post("/ui/chamados/{chamado_id}/reabrir")
+    def reabrir(chamado_id: int, con=Depends(obter_conexao)):
+        chamado = banco.buscar(con, chamado_id)
+        if not chamado or chamado["status"] != "fechado":
+            return _voltar("Esse chamado não está fechado.")
+        banco.reabrir(con, chamado_id, config.carregar()["tecnico"])
+        return _voltar(chamado=chamado_id)
+
+    @router.post("/ui/chamados/{chamado_id}/corrigir")
+    def corrigir(chamado_id: int, titulo: str = Form(""), descricao: str = Form(""), solicitante: str = Form(""), prioridade: str = Form(""),
+                 maquina: str = Form(""), solucao: str = Form(""), con=Depends(obter_conexao)):
+        chamado = banco.buscar(con, chamado_id)
+        titulo, descricao, solicitante, solucao = titulo.strip(), descricao.replace("\r\n", "\n").strip(), solicitante.strip(), solucao.strip()
+        fechado = bool(chamado) and chamado["status"] == "fechado"
+        if not chamado or len(titulo) < 3 or len(descricao) < 3 or len(solicitante) < 2 or prioridade not in NOMES_PRIORIDADE or (fechado and len(solucao) < 3):
+            return _voltar("A correção não foi salva: preencha todos os campos.")
+        if maquina and not banco.buscar_maquina(con, maquina):
+            return _voltar("Essa máquina não está mais na lista.")
+        banco.corrigir(con, chamado_id, titulo[:120], descricao, solicitante, prioridade, maquina, solucao if fechado else None)
+        return _voltar(chamado=chamado_id)
+
+    @router.post("/ui/chamados/{chamado_id}/anotar")
+    def anotar(chamado_id: int, texto: str = Form(""), imagem: UploadFile | None = File(None), con=Depends(obter_conexao)):
+        chamado, texto = banco.buscar(con, chamado_id), texto.replace("\r\n", "\n").strip()[:5000]
+        dados = imagem.file.read(banco.MAXIMO_ANEXO + 1) if imagem and imagem.filename else b""
+        if not chamado or not (texto or dados):
+            return _voltar("Escreva a anotação ou escolha um print.")
+        if dados:
+            try:
+                banco.anexar(con, chamado_id, imagem.filename, dados)
+            except ValueError as erro:
+                return _voltar(f"A anotação não foi salva: {erro}.")
+        if texto:
+            banco.anotar(con, chamado_id, config.carregar()["tecnico"] or chamado["tecnico"] or "Suporte", texto)
+        return _voltar(chamado=chamado_id)
 
     return router

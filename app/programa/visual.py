@@ -45,6 +45,9 @@ button, input, select, textarea { font:inherit; color:inherit; } button { cursor
 .foco form, .foco label { display:grid; gap:8px; font-weight:600; } .foco form { gap:24px; } .foco label .campo { font-weight:400; } .foco .nome { max-width:360px; }
 .botoes { display:flex; flex-wrap:wrap; gap:12px; } .fora { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px; padding:14px 16px; border-radius:8px; background:var(--fundo); } .fora p { flex:1 1 260px; }
 
+.extras { display:flex; flex-wrap:wrap; gap:4px 24px; } .extras a { padding:6px 0; color:var(--acao-texto); font-weight:600; } .foco label .suave { font-weight:400; } .foco input[type=file] { padding:7px 10px; }
+.foco dd .anotacoes li { white-space:pre-wrap; max-width:70ch; } .anotacoes span { display:block; } .prints { display:flex; flex-wrap:wrap; gap:8px; } .prints a { display:block; } .prints img { display:block; width:128px; height:80px; object-fit:cover; object-position:top; border-radius:6px; border:1px solid var(--linha); background:var(--fundo); }
+
 .linhas > h2 { padding-bottom:8px; } .item { position:relative; display:flex; align-items:center; gap:16px; min-height:77px; padding:12px 0; border-top:1px solid var(--linha); } .linhas > .item:last-child { border-bottom:1px solid var(--linha); }
 .item > time, .item > .quanto { flex:0 0 112px; font-size:24px; line-height:30px; font-weight:600; white-space:nowrap; } .quanto small { display:block; font-size:15px; line-height:22px; font-weight:400; color:var(--suave); }
 .item > div { flex:1; min-width:0; overflow-wrap:anywhere; } .item h3 a { text-decoration:none; } .item h3 a::after { content:""; position:absolute; inset:0; } .item h3 a:hover { text-decoration:underline; } .item form, .item > .btn { position:relative; flex:none; } .item > .quando { flex:0 0 170px; }
@@ -53,19 +56,19 @@ button, input, select, textarea { font:inherit; color:inherit; } button { cursor
 
 .lado > p { color:var(--suave); padding-bottom:20px; } .maquina { display:grid; gap:10px; justify-items:start; padding:20px 0; border-top:1px solid var(--linha); overflow-wrap:anywhere; } .maquina ul { list-style:none; padding:0; }
 .medida { width:100%; height:6px; background:var(--linha); } .medida i { display:block; height:100%; background:var(--forte); } .lado .btn:not(.acao) { background:var(--fundo); } .lado .btn:not(.acao):hover { background:var(--destaque); }
-.lado .total { display:flex; align-items:center; justify-content:space-between; min-height:56px; border-top:1px solid var(--linha); } .total:last-child { border-bottom:1px solid var(--linha); } .total b { font-size:24px; font-weight:600; } .lado .relogio { text-align:left; padding-bottom:24px; }
+.lado .total { display:flex; align-items:center; justify-content:space-between; min-height:56px; border-top:1px solid var(--linha); } .total:last-child { border-bottom:1px solid var(--linha); } .total b { font-size:24px; font-weight:600; } .lado .relogio { text-align:left; padding-bottom:24px; } .excel { display:grid; gap:12px; justify-items:start; padding-top:28px; } .excel label { display:grid; gap:8px; width:100%; font-weight:600; } .excel .campo { font-weight:400; }
 
 .topo { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:12px 32px; } .filtros { display:flex; flex-wrap:wrap; gap:8px; }
 .filtro { min-height:40px; padding:0 16px; border:0; border-radius:8px; background:none; } .filtro:hover { background:var(--lateral); } .filtro[aria-pressed=true] { background:var(--destaque); color:var(--acao-texto); font-weight:600; }
 .rolagem { overflow-x:auto; } table { width:100%; border-collapse:collapse; } th { padding:0 24px 8px 0; text-align:left; font-weight:400; color:var(--suave); white-space:nowrap; } td { padding:14px 24px 14px 0; border-block:1px solid var(--linha); vertical-align:middle; overflow-wrap:anywhere; } td:last-child { padding-right:0; text-align:right; } td .btn { min-width:156px; }
 td small { display:block; font-size:15px; color:var(--suave); } td strong { font-size:18px; font-weight:600; } td ul { list-style:none; padding:0; } td .na-fila { font-weight:600; } td.fixo { white-space:nowrap; } td form { margin:0; }
 
-.ajustes { max-width:1200px; } .ajustes section { display:grid; grid-template-columns:260px minmax(0,1fr); gap:12px 40px; padding:24px 0; border-top:1px solid var(--linha); } .ajustes section:last-child { border-bottom:1px solid var(--linha); } .ajustes section > div { display:grid; gap:14px; justify-items:start; } .ajustes label { font-weight:600; } .ajustes .campo { width:auto; min-width:260px; } .ajustes .campo.curto { min-width:0; width:90px; text-align:center; font-weight:600; } .ajustes .recado:empty { display:none; }
+.ajustes { max-width:1200px; } .ajustes section { display:grid; grid-template-columns:260px minmax(0,1fr); gap:12px 40px; padding:24px 0; border-top:1px solid var(--linha); } .ajustes section:last-child { border-bottom:1px solid var(--linha); } .ajustes section > div { display:grid; gap:14px; justify-items:start; } .ajustes label { font-weight:600; } .ajustes .campo { width:auto; min-width:260px; } .ajustes .campo.larga { width:min(640px,100%); } .ajustes .campo.curto { min-width:0; width:90px; text-align:center; font-weight:600; } .ajustes .recado:empty { display:none; }
 .em-linha { display:flex; flex-wrap:wrap; align-items:center; gap:12px; } .marcar, .ajustes .marcar { display:flex; gap:12px; align-items:flex-start; font-weight:400; } .marcar input { flex:none; width:22px; height:22px; margin:0; accent-color:var(--acao); }
 .cores { display:flex; flex-wrap:wrap; gap:8px; } .cor { display:flex; align-items:center; gap:12px; min-height:44px; padding:0 16px 0 9px; border:1px solid var(--linha); border-radius:8px; background:none; } .cor i { width:24px; height:24px; border-radius:6px; background:var(--acao); } .cor[aria-pressed=true] { font-weight:600; border-color:var(--acao-texto); box-shadow:inset 0 0 0 1px var(--acao-texto); }
 
 .gaveta { position:fixed; z-index:5; inset:0 0 0 auto; width:min(520px,100vw); overflow:auto; padding:28px 32px 36px; background:var(--fundo); border-left:1px solid var(--linha); box-shadow:-24px 0 60px rgba(10,20,30,.28); } .gaveta header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; } .gaveta header h2 { font-size:24px; line-height:30px; }
-.gaveta form { display:grid; gap:18px; } .gaveta form > label { display:grid; gap:6px; font-weight:600; } .gaveta label .campo { font-weight:400; } .problemas { display:grid; gap:12px; padding:16px; border-radius:8px; background:var(--destaque); } .problemas small { display:block; font-size:14px; color:var(--suave); }
+.gaveta form { display:grid; gap:18px; } .gaveta form > label { display:grid; gap:6px; font-weight:600; } .gaveta label .campo { font-weight:400; } .alta-caixa { min-height:180px !important; } .problemas { display:grid; gap:12px; padding:16px; border-radius:8px; background:var(--destaque); } .problemas small { display:block; font-size:14px; color:var(--suave); }
 .instalar { justify-content:center; padding:32px; background:var(--lateral); } .instalar .passo { display:grid; gap:18px; width:min(620px,100%); margin:auto; padding:40px 44px; border-radius:12px; background:var(--fundo); } .passo svg { width:76px; }
 dialog { width:min(520px,calc(100vw - 32px)); padding:28px 32px; border:0; border-radius:12px; color:var(--texto); background:var(--fundo); } dialog::backdrop { background:rgba(10,20,30,.55); } dialog h2 { font-size:24px; line-height:30px; margin-bottom:10px; } dialog p, dialog ul { margin-bottom:20px; } dialog .botoes { justify-content:flex-end; } dialog ul { padding-left:20px; display:grid; gap:6px; }
 .barra { height:8px; margin-bottom:20px; background:var(--linha); } .barra i { display:block; height:100%; background:var(--acao); }
@@ -118,7 +121,14 @@ SCRIPT = """
       function () { throw new Error('o programa foi fechado. Abra o Sistema de Chamados de novo.'); });
   };
   // Fecha ao sair da tela: o navegador guarda a tela anterior com a conexão aberta, e só permite seis por endereço.
-  var vivo; function ligar() { if (vivo) vivo.close(); vivo = new EventSource('/programa/vivo'); }
+  var vivo, mudou = false, enviando = false; function ligar() { if (vivo) vivo.close(); vivo = new EventSource('/programa/vivo'); vivo.addEventListener('mudou', function () { mudou = true; trocar(); }); }
+  // Chegou novidade: mostra na hora, mas nunca por cima do que a pessoa está escrevendo ou enviando.
+  function trocar() {
+    if (!mudou || enviando || !document.querySelector('[data-ao-vivo]') || document.querySelector('dialog[open], .gaveta') || /acao=/.test(location.search)) return;
+    var escrito = [].some.call(document.querySelectorAll('input, textarea'), function (c) { return c.value !== c.defaultValue; });
+    if (!escrito) location.reload();
+  }
+  setInterval(trocar, 3000);
   addEventListener('pagehide', function () { vivo.close(); }); addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); }); ligar();
   document.querySelector('.modo').addEventListener('click', function () {
     raiz.dataset.modo = raiz.dataset.modo === 'escuro' ? 'claro' : 'escuro';
@@ -127,7 +137,7 @@ SCRIPT = """
   document.querySelectorAll('[data-fechar]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
   if (el('d-novidades')) el('d-novidades').showModal();
   // Um clique só em cada botão de enviar
-  document.querySelectorAll('form').forEach(function (f) { f.addEventListener('submit', function () { setTimeout(function () { f.querySelectorAll('button').forEach(function (b) { b.disabled = true; }); }); }); });
+  document.querySelectorAll('form:not([data-baixa])').forEach(function (f) { f.addEventListener('submit', function () { enviando = true; setTimeout(function () { f.querySelectorAll('button').forEach(function (b) { b.disabled = true; }); }); }); });
   addEventListener('keydown', function (e) { var x = document.querySelector('.gaveta .fechar'); if (e.key === 'Escape' && x && !document.querySelector('dialog[open]')) x.click(); });
   var tecnico = el('tecnico'); if (tecnico && !tecnico.value) try { tecnico.value = localStorage.getItem('tecnico') || ''; } catch (e) {}
   var chegou = document.querySelector('.chegou'); if (chegou) chegou.scrollIntoView({ block: 'nearest' });
@@ -196,6 +206,17 @@ SCRIPT_FORMULARIO = """
 })();
 """
 
+# Ctrl+V na anotação usa o print que está na área de transferência.
+SCRIPT_ANOTAR = """
+(function () {
+  var campo = document.getElementById('imagem'), aviso = document.getElementById('colar'); if (!campo) return;
+  document.addEventListener('paste', function (e) {
+    var f = [].filter.call(e.clipboardData.files, function (f) { return /^image\\//.test(f.type); })[0]; if (!f) return;
+    e.preventDefault(); var d = new DataTransfer(); d.items.add(f); campo.files = d.files; aviso.textContent = 'Print colado. Clique em Salvar anotação.';
+  });
+})();
+"""
+
 # O campo do topo filtra a lista da tela enquanto a pessoa digita. Enter procura em tudo.
 SCRIPT_BUSCA = """
 (function () {
@@ -229,6 +250,12 @@ SCRIPT_AJUSTES = """
   el('dias').addEventListener('change', function () { salvar({ dias_sem_contato: this.value }, 'r-dias'); });
   el('relogio').addEventListener('change', function () { salvar({ relogio: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
   el('atualizar-sozinho').addEventListener('change', function () { salvar({ atualizar_sozinho: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
+  el('avisar').addEventListener('change', function () { salvar({ avisar: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
+  el('copiar').addEventListener('click', function () {
+    var b = this; b.disabled = true; el('r-copia').textContent = 'Copiando...';
+    chamar('copiar', { pasta: el('pasta-copia').value }).then(function (r) { el('r-copia').textContent = 'Cópia feita agora em ' + r.pasta; }, function (e) { el('r-copia').textContent = 'Não deu para copiar: ' + e.message; })
+      .then(function () { b.disabled = false; });
+  });
   el('inicio').addEventListener('change', function () {
     chamar('inicio', { quando: this.value }).then(function () { el('r-inicio').textContent = 'Salvo.'; }, function (e) { el('r-inicio').textContent = 'Não deu para mudar: ' + e.message; });
   });

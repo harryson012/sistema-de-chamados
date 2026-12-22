@@ -184,6 +184,28 @@ pedir(url + "programa/config", {"cor": "verde"})
 assert 'data-cor="verde"' in pedir(url)
 ok("um clique registrou o chamado com os problemas da maquina")
 
+# Pedido de ajuda da equipe, resposta no arquivo, planilha e cópia de segurança
+arquivo = INVENTARIO / "pedidos" / f"{'a' * 32}.json"
+arquivo.parent.mkdir(exist_ok=True)
+arquivo.with_suffix(".png").write_bytes((RAIZ / "docs/tela.png").read_bytes())
+arquivo.write_text(json.dumps({"solicitante": "Maria", "setor": "RH", "descricao": "A impressora não imprime", "urgente": True}), encoding="utf-8")
+resposta = esperar(lambda: json.loads(arquivo.read_text(encoding="utf-8")).get("resposta"), 60, "o pedido de ajuda não virou chamado")
+pedido = pedir(url + f"chamados/{resposta['chamado']}")
+assert pedido["solicitante"] == "Maria, RH" and pedido["prioridade"] == "alta" and "/ui/anexos/1" in pedir(url + f"?chamado={pedido['id']}")
+pedir(url + f"chamados/{pedido['id']}/fechar", {"solucao": "Papel trocado"})
+esperar(lambda: json.loads(arquivo.read_text(encoding="utf-8"))["resposta"]["solucao"] == "Papel trocado", 60, "a solução não voltou para quem pediu")
+ok("pedido de ajuda virou chamado com o print, e a resposta voltou")
+planilha = urllib.request.urlopen(url + "tela/relatorio.xlsx").read()
+assert planilha[:2] == b"PK" and len(planilha) > 5000
+copia = esperar(lambda: list((DADOS / "copias").glob("chamados-*.db")), 40, "não fez a cópia do dia")
+pasta_fora = TEMP / "cópias da equipe"
+pasta_fora.mkdir()
+pedir(url + "programa/copiar", {"pasta": str(pasta_fora)})
+lida = sqlite3.connect(next(pasta_fora.glob("chamados-*.db")))
+assert lida.execute("SELECT COUNT(*) FROM chamados").fetchone()[0] == len(pedir(url + "chamados")) and lida.execute("SELECT COUNT(*) FROM anexos").fetchone()[0] == 1
+lida.close()
+ok("planilha do Excel e copia de seguranca, tambem em outra pasta")
+
 # 3. Janela e relógio
 esperar(achar_relogio, 20, "o ícone não apareceu ao lado do relógio")
 clicar_relogio()

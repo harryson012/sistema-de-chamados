@@ -41,20 +41,25 @@ def caminho_do_inventario():
     return Path.home() / ".inventario-de-maquinas" / ARQUIVO
 
 
-_lido = {}
+_lido = {}  # o que já foi lido para cada banco
+
+
+def _banco(conexao):
+    """O arquivo do banco. Duas conexões com o mesmo arquivo não precisam ler a lista duas vezes."""
+    return conexao.execute("PRAGMA database_list").fetchone()[2] or id(conexao)
 
 
 def sincronizar(conexao, de_novo=False):
     """Lê a lista do inventário se ela mudou desde a última vez. Devolve True se leu."""
     caminho = caminho_do_inventario()
     try:
-        marca = (id(conexao), str(caminho), caminho.stat().st_mtime_ns)
-        if _lido.get("marca") == marca and not de_novo:
+        marca = (str(caminho), caminho.stat().st_mtime_ns)
+        if _lido.get(_banco(conexao)) == marca and not de_novo:
             return False
         lote = LoteDeMaquinas.model_validate(json.loads(caminho.read_text(encoding="utf-8")))
     except (OSError, ValueError, ValidationError):
         return False  # sem inventário neste computador, ou arquivo estragado: fica com o que já tem
-    _lido["marca"] = marca
+    _lido[_banco(conexao)] = marca
     if lote.maquinas:
         banco.salvar_maquinas(conexao, [m.model_dump() for m in lote.maquinas], lista_completa=True)
     return True

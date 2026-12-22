@@ -13,10 +13,11 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 ## A tela
 
 - **Quadro:** o chamado mais urgente fica em destaque, com o tempo de espera, o que fazer e os botões **Atender** e **Fechar chamado**. Os outros vêm abaixo, e a fila de problemas das máquinas fica ao lado.
-- **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou.
+- **Andamento:** anote o que está acontecendo e anexe um print (Ctrl+V funciona), corrija um chamado aberto errado e reabra um que foi fechado. A solução anterior fica nas anotações.
+- **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou. **Baixar em Excel** gera o relatório do mês, com resumo, chamados e as máquinas que mais dão trabalho.
 - **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um.
 - **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento.
-- **Ajustes:** nome de quem atende, cor e modo claro ou escuro, início com o Windows, ícone ao lado do relógio e atualização sozinha.
+- **Ajustes:** nome de quem atende, cor e modo claro ou escuro, início com o Windows, ícone e avisos ao lado do relógio, atualização sozinha e pasta da cópia de segurança.
 
 ## Chamado pronto a partir do inventário
 
@@ -36,6 +37,20 @@ Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele apar
 
 O sistema não tem login e por isso só atende o próprio computador.
 
+## Cópia de segurança
+
+Uma vez por dia o programa copia todos os chamados, com anotações e prints, e guarda as últimas 30 cópias. Elas começam na pasta de dados do próprio computador: em **Ajustes**, escolha uma pasta da rede, do OneDrive ou de um pendrive. Para restaurar em outro computador, instale o programa e use **Ajustes > Escolher o arquivo .db** antes de abrir o primeiro chamado.
+
+## Pedidos de ajuda da equipe
+
+O programa lê a cada 20 segundos a pasta `pedidos`, dentro da pasta da equipe escolhida no Inventário de Máquinas. Cada pedido é um arquivo `.json` com nome de 32 letras e números, e um print opcional com o mesmo nome (`.png` ou `.jpg`, gravado antes do `.json`):
+
+```json
+{"solicitante": "Maria", "setor": "RH", "descricao": "A impressora não imprime", "urgente": false, "identidade": "código da máquina", "maquina": "PC-RH-01"}
+```
+
+O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. O botão que cria esses pedidos chega na próxima versão do Inventário de Máquinas.
+
 ## Por que este projeto
 
 Trabalhei cerca de 10 anos em suporte de TI usando sistemas de chamados todos os dias. Aqui eu construo um do lado de quem desenvolve: regras de negócio, banco de dados, validação e testes.
@@ -44,7 +59,8 @@ Trabalhei cerca de 10 anos em suporte de TI usando sistemas de chamados todos os
 
 ```
 aberto  ──atender──▶  em_atendimento  ──fechar──▶  fechado
-   └──────────────────fechar─────────────────────────▲
+   ├──────────────────fechar─────────────────────────▲ │
+   ▲─────────────────────reabrir───────────────────────┘
 ```
 
 ## Endpoints
@@ -68,7 +84,7 @@ Baixe o **SistemaDeChamados.exe** na [última versão](https://github.com/harrys
 
 Ao fechar a janela, o programa continua ao lado do relógio. Clique no ícone para abrir de novo. Para sair de vez, clique com o botão direito no ícone e em **Sair**.
 
-Os chamados ficam em `%LOCALAPPDATA%\SistemaDeChamados\chamados.db`. Até a versão 1.2.0 esse arquivo ficava na pasta do .exe: se o programa novo for aberto nessa mesma pasta, ele copia os chamados sozinho. Se não, use **Ajustes > Escolher o chamados.db**.
+Os chamados ficam em `%LOCALAPPDATA%\SistemaDeChamados\chamados.db`. Até a versão 1.2.0 esse arquivo ficava na pasta do .exe: se o programa novo for aberto nessa mesma pasta, ele copia os chamados sozinho. Se não, use **Ajustes > Escolher o arquivo .db**.
 
 Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**. Se o firewall perguntar, pode negar o acesso à rede: o programa só atende o próprio computador.
 

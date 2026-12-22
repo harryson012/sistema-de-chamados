@@ -9,7 +9,7 @@ NOME = "Sistema de Chamados"
 CORES = {"padrao": "Azul", "petroleo": "Petróleo", "roxo": "Roxo", "verde": "Verde", "vermelho": "Vermelho", "laranja": "Laranja", "rosa": "Rosa"}
 MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
-          "avisou_relogio": "", "tecnico": ""}
+          "avisou_relogio": "", "tecnico": "", "avisar": "sim", "pasta_copia": ""}
 
 
 def pasta_dados():

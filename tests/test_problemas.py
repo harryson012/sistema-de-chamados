@@ -139,7 +139,7 @@ def test_outro_site_nao_consegue_mandar(cliente):
 
 def test_ajustes_e_instalacao(cliente):
     from app.interface import pagina_instalacao
-    assert "Escolher o chamados.db" in cliente.get("/tela/ajustes").text
+    assert "Escolher o arquivo .db" in cliente.get("/tela/ajustes").text
     assert "Instalar no computador" in pagina_instalacao(False) and cliente.get("/programa/identidade").json()["programa"] == "sistema-de-chamados"
     assert cliente.post("/programa/inicio", json={"quando": "fundo"}).status_code == 500
 
@@ -205,5 +205,5 @@ def test_trazer_chamados_de_outra_pasta(cliente, tmp_path):
     velho.close()
     assert cliente.post("/programa/trazer-banco", content=b"isto nao e um banco").status_code == 400
     assert cliente.post("/programa/trazer-banco", content=(tmp_path / "velho.db").read_bytes()).json() == {"chamados": 1}
-    assert "Mouse quebrado" in cliente.get("/").text and "Escolher o chamados.db" not in cliente.get("/tela/ajustes").text
+    assert "Mouse quebrado" in cliente.get("/").text and "Escolher o arquivo .db" not in cliente.get("/tela/ajustes").text
     assert cliente.post("/programa/trazer-banco", content=(tmp_path / "velho.db").read_bytes()).status_code == 409

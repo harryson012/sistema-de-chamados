@@ -22,7 +22,23 @@ CREATE TABLE IF NOT EXISTS chamados (
     atendido_em   TEXT,
     fechado_em    TEXT,
     maquina       TEXT,
-    problemas     TEXT
+    problemas     TEXT,
+    pedido        TEXT
+);
+CREATE TABLE IF NOT EXISTS anotacoes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    chamado       INTEGER NOT NULL,
+    autor         TEXT NOT NULL,
+    texto         TEXT NOT NULL,
+    criado_em     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS anexos (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    chamado       INTEGER NOT NULL,
+    nome          TEXT NOT NULL,
+    tipo          TEXT NOT NULL,
+    dados         BLOB NOT NULL,
+    criado_em     TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS maquinas (
     identidade    TEXT PRIMARY KEY,
@@ -44,8 +60,11 @@ CREATE TABLE IF NOT EXISTS maquinas (
 """
 CAMPOS_MAQUINA = ("identidade", "nome", "tipo", "fabricante", "modelo", "serie", "responsavel", "setor",
                   "patrimonio", "detalhes", "alertas", "atualizado", "recebido_em", "automatica", "na_lista")
+MAXIMO_ANEXO = 10_000_000  # bytes
+# Só imagens, reconhecidas pelo conteúdo e não pelo nome: é o que a tela pode mostrar sem risco.
+IMAGENS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
 # Colunas criadas depois da primeira versão: bancos antigos ganham sem perder os chamados.
-COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"),
+COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"), ("chamados", "pedido", "TEXT"),
                  ("maquinas", "automatica", "INTEGER NOT NULL DEFAULT 0"), ("maquinas", "na_lista", "INTEGER NOT NULL DEFAULT 1"))
 
 
@@ -84,11 +103,11 @@ def copiar(origem, conexao):
     preparar(conexao)
 
 
-def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=()):
+def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=(), pedido=None):
     cursor = conexao.execute(
-        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (titulo, descricao, solicitante, prioridade, agora(), maquina or None, json.dumps(list(problemas)) if problemas else None),
+        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas, pedido) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (titulo, descricao, solicitante, prioridade, agora(), maquina or None, json.dumps(list(problemas)) if problemas else None, pedido),
     )
     conexao.commit()
     return buscar(conexao, cursor.lastrowid)
@@ -129,6 +148,57 @@ def fechar(conexao, chamado_id, solucao):
     )
     conexao.commit()
     return buscar(conexao, chamado_id)
+
+
+def corrigir(conexao, chamado_id, titulo, descricao, solicitante, prioridade, maquina, solucao=None):
+    """Trocar a máquina solta os problemas da anterior, que voltam para a fila dela."""
+    conexao.execute("UPDATE chamados SET titulo = ?, descricao = ?, solicitante = ?, prioridade = ?, solucao = COALESCE(?, solucao), "
+                    "problemas = CASE WHEN COALESCE(maquina, '') = ? THEN problemas END, maquina = ? WHERE id = ?",
+                    (titulo, descricao, solicitante, prioridade, solucao, maquina or "", maquina or None, chamado_id))
+    conexao.commit()
+    return buscar(conexao, chamado_id)
+
+
+def reabrir(conexao, chamado_id, autor):
+    """Volta para a fila de abertos. A solução anterior fica registrada nas anotações."""
+    c = buscar(conexao, chamado_id)
+    anotar(conexao, chamado_id, autor or "Sistema", f"Chamado reaberto. Solução anterior: {c['solucao']}")
+    conexao.execute("UPDATE chamados SET status = 'aberto', tecnico = NULL, solucao = NULL, atendido_em = NULL, fechado_em = NULL WHERE id = ?", (chamado_id,))
+    conexao.commit()
+    return buscar(conexao, chamado_id)
+
+
+def anotar(conexao, chamado_id, autor, texto):
+    conexao.execute("INSERT INTO anotacoes (chamado, autor, texto, criado_em) VALUES (?, ?, ?, ?)", (chamado_id, autor, texto, agora()))
+    conexao.commit()
+
+
+def anotacoes(conexao, chamado_id):
+    return [dict(l) for l in conexao.execute("SELECT * FROM anotacoes WHERE chamado = ? ORDER BY id", (chamado_id,))]
+
+
+def anexar(conexao, chamado_id, nome, dados):
+    """Guarda a imagem dentro do banco, para ir junto na cópia de segurança."""
+    tipo = next((t for inicio, t in IMAGENS if dados.startswith(inicio)), "image/webp" if dados[:4] == b"RIFF" and dados[8:12] == b"WEBP" else None)
+    if not tipo:
+        raise ValueError("o anexo precisa ser uma imagem PNG, JPG, GIF ou WebP")
+    if len(dados) > MAXIMO_ANEXO:
+        raise ValueError("a imagem passa de 10 MB")
+    conexao.execute("INSERT INTO anexos (chamado, nome, tipo, dados, criado_em) VALUES (?, ?, ?, ?, ?)", (chamado_id, nome[:120], tipo, dados, agora()))
+    conexao.commit()
+
+
+def anexos(conexao, chamado_id):
+    return [dict(l) for l in conexao.execute("SELECT id, nome, tipo, criado_em FROM anexos WHERE chamado = ? ORDER BY id", (chamado_id,))]
+
+
+def buscar_anexo(conexao, anexo_id):
+    linha = conexao.execute("SELECT * FROM anexos WHERE id = ?", (anexo_id,)).fetchone()
+    return dict(linha) if linha else None
+
+
+def pedidos_recebidos(conexao):
+    return {l["pedido"] for l in conexao.execute("SELECT pedido FROM chamados WHERE pedido IS NOT NULL")}
 
 
 def incluir_problemas(conexao, chamado_id, texto, prioridade, problemas):
