@@ -1,16 +1,23 @@
-name: Gerar executável
+name: Publicar versão
 
-# Roda quando uma tag como v1.0.0 é enviada, ou pelo botão "Run workflow" na aba Actions.
+# Para publicar uma versão nova: aba Actions > Publicar versão > Run workflow,
+# digite a versão (ex.: v1.2.0) e confirme. O GitHub roda os testes, gera o .exe
+# e cria a versão com o .exe anexado. Também roda se uma tag v* for enviada.
 on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão a publicar (ex.: v1.1.0)"
+        required: true
+        default: "v1.1.0"
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  exe:
+  publicar:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +31,10 @@ jobs:
         with:
           name: SistemaDeChamados
           path: dist/SistemaDeChamados.exe
-      - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.versao || github.ref_name }}
+          name: ${{ inputs.versao || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
           files: dist/SistemaDeChamados.exe

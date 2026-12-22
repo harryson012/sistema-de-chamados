@@ -1,6 +1,6 @@
 """Ponto de entrada do .exe gerado pelo PyInstaller.
 
-Sobe a API em http://127.0.0.1:8000 e abre a documentação no navegador.
+Sobe o sistema em http://127.0.0.1:8000 e abre a tela no navegador.
 O banco chamados.db fica na mesma pasta do .exe.
 
 Para gerar o .exe no Windows:
@@ -30,7 +30,7 @@ def main():
     import uvicorn
     from app.main import app
 
-    url = f"http://{ENDERECO}:{PORTA}/docs"
+    url = f"http://{ENDERECO}:{PORTA}/"
     print("Sistema de Chamados rodando.")
     print(f"Abra {url} no navegador. Para fechar, feche esta janela ou aperte Ctrl+C.")
     threading.Timer(1.5, webbrowser.open, args=[url]).start()

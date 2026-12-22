@@ -1,7 +1,8 @@
 """API do sistema de chamados.
 
 Rodar:  uvicorn app.main:app --reload
-Testar no navegador: http://127.0.0.1:8000/docs
+Tela do sistema:     http://127.0.0.1:8000/
+Documentação da API: http://127.0.0.1:8000/docs
 """
 
 from enum import Enum
@@ -9,12 +10,12 @@ from enum import Enum
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import banco, relatorio
+from . import banco, interface, relatorio
 
 app = FastAPI(
     title="Sistema de Chamados",
     description="Abrir, atender e fechar chamados de suporte de TI.",
-    version="0.1.0",
+    version="1.1.0",
 )
 
 
@@ -97,3 +98,7 @@ def fechar_chamado(chamado_id: int, dados: Fechamento, con=Depends(conexao)):
 @app.get("/relatorio")
 def ver_relatorio(con=Depends(conexao)):
     return relatorio.gerar(banco.listar(con))
+
+
+# A tela web usa a mesma conexão (e os testes conseguem trocá-la do mesmo jeito).
+app.include_router(interface.criar_rotas(conexao))
