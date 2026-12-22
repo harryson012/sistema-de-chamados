@@ -28,17 +28,17 @@ def test_chamado_ligado_a_uma_maquina(cliente):
     assert cliente.post("/chamados", json=dados).json()["maquina"] == "pc-abc123"
     assert cliente.post("/chamados", json=dict(dados, maquina="nao-existe")).status_code == 404
     assert cliente.get("/maquinas").json()[0]["chamados_pendentes"] == 1
-    assert "nº de série 7XK2P93" in cliente.get("/").text
+    assert "7XK2P93" in cliente.get("/?chamado=1").text
     cliente.post("/chamados/1/fechar", json={"solucao": "Limpeza feita"})
     assert cliente.get("/maquinas").json()[0]["chamados_pendentes"] == 0
 
 
 def test_telas(cliente):
     assert "Nenhuma máquina ainda" in cliente.get("/tela/maquinas").text
-    assert "Máquina (opcional)" not in cliente.get("/").text
-    enviar(cliente, dict(PC, nome="<b>x</b>"))
+    assert "Máquina (opcional)" not in cliente.get("/?abrir=1").text
+    enviar(cliente, dict(PC, nome="<i>x</i>", alertas=[]))
     tela = cliente.get("/tela/maquinas").text
-    assert "&lt;b&gt;x&lt;/b&gt;" in tela and "<b>x</b>" not in tela and "/?maquina=pc-abc123" in tela
+    assert "&lt;i&gt;x&lt;/i&gt;" in tela and "<i>x</i>" not in tela and "/?maquina=pc-abc123" in tela
     assert "value='pc-abc123' selected" in cliente.get("/?maquina=pc-abc123").text
     cliente.post("/ui/chamados", data={"titulo": "Lento", "descricao": "Muito lento", "solicitante": "Ana", "maquina": "pc-abc123"})
     assert cliente.get("/chamados/1").json()["maquina"] == "pc-abc123"

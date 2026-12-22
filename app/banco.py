@@ -131,6 +131,15 @@ def fechar(conexao, chamado_id, solucao):
     return buscar(conexao, chamado_id)
 
 
+def incluir_problemas(conexao, chamado_id, texto, prioridade, problemas):
+    """Junta problemas novos da mesma máquina a um chamado que ainda não foi fechado."""
+    atual = buscar(conexao, chamado_id)
+    conexao.execute("UPDATE chamados SET descricao = ?, prioridade = ?, problemas = ? WHERE id = ?",
+                    (f"{atual['descricao']}\n\n{texto}", prioridade, json.dumps(list(dict.fromkeys(atual["problemas"] + list(problemas)))), chamado_id))
+    conexao.commit()
+    return buscar(conexao, chamado_id)
+
+
 # ---------- máquinas, recebidas do Inventário de Máquinas ----------
 
 def salvar_maquinas(conexao, maquinas, lista_completa=False):
@@ -168,7 +177,7 @@ def listar_maquinas(conexao, todas=False):
     for linha in linhas:
         ids, problemas = pendentes.get(linha["identidade"], ([], {}))
         lista.append(dict(linha, alertas=json.loads(linha["alertas"]), automatica=bool(linha["automatica"]), na_lista=bool(linha["na_lista"]),
-                          chamados_pendentes=len(ids), problemas_em_chamado=problemas))
+                          chamados_pendentes=len(ids), chamado_pendente=ids[0] if ids else None, problemas_em_chamado=problemas))
     return lista
 
 

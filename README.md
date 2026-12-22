@@ -12,15 +12,16 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ## A tela
 
-- **Chamados:** totais por situação, tempo médio até resolver, formulário para abrir chamado, filtro e botões para atender e fechar cada um.
-- **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um e o botão **Abrir chamado**.
+- **Quadro:** a fila de problemas, os chamados abertos e os que estão em atendimento, lado a lado. Ao abrir o chamado, a máquina sai da fila e vira uma ficha em Abertos.
+- **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou.
+- **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um.
 - **Ajustes:** cor e modo claro ou escuro, início com o Windows, ícone ao lado do relógio e atualização sozinha.
 
 ## Chamado pronto a partir do inventário
 
 O [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) (1.7.0 ou mais novo) deixa no computador a lista das máquinas da equipe, e este sistema lê sozinho. Não precisa configurar nada quando os dois estão no mesmo computador.
 
-Em **Máquinas**, um clique em **Abrir chamado** registra o chamado com título, descrição, prioridade e o que fazer:
+No quadro ou em **Máquinas**, um clique em **Abrir chamado** registra o chamado com título, descrição, prioridade e o que fazer:
 
 | Problema | Quando aparece | Prioridade |
 |---|---|---|
@@ -30,7 +31,7 @@ Em **Máquinas**, um clique em **Abrir chamado** registra o chamado com título,
 | Driver desatualizado | há versão nova no Windows Update | baixa |
 | Sem contato | a máquina não roda o inventário há mais de 30 dias (muda em Ajustes) | média |
 
-Problema que já está num chamado pendente não abre outro. Depois de fechado, ele só volta a aparecer se uma leitura nova da máquina ainda mostrar o problema. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
+Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele aparece na ficha e pode ser incluído no mesmo chamado. Depois de fechado o chamado, o problema só volta a aparecer se uma leitura nova da máquina ainda mostrar o defeito. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
 
 O sistema não tem login e por isso só atende o próprio computador.
 

@@ -32,16 +32,44 @@ def test_um_clique_registra_os_problemas(cliente, tmp_path):
     c = cliente.get("/chamados/1").json()
     assert c["titulo"] == "PC-RH-01: disco cheio (96%) e mais 2 problemas" and c["prioridade"] == "alta" and c["solicitante"] == "Maria"
     assert "Memória de 4 GB" in c["descricao"] and "Controlador PCI" in c["descricao"] and c["maquina"] == "pc-abc123"
-    assert "já estão em chamados" in abrir(cliente).text and len(cliente.get("/chamados").json()) == 1
+    assert "Chamado 1</h2>" in abrir(cliente).text and len(cliente.get("/chamados").json()) == 1  # de novo: mostra o mesmo
 
 
-def test_so_o_problema_novo_vira_outro_chamado(cliente, tmp_path):
+def fila(cliente):
+    return cliente.get("/").text.split("<h2>Fila de problemas</h2>")[1].split("<h2>Abertos</h2>")[0]
+
+
+def test_ao_abrir_a_maquina_sai_da_fila(cliente, tmp_path):
+    gravar(tmp_path, PC)
+    assert "PC-RH-01" in fila(cliente) and ">Abrir chamado</button>" in cliente.get("/tela/maquinas").text
+    abrir(cliente)
+    assert "PC-RH-01" not in fila(cliente) and "PC-RH-01" in cliente.get("/").text
+    tela = cliente.get("/tela/maquinas").text
+    assert "href='/?chamado=1'>Ver chamado 1" in tela and ">Abrir chamado</button>" not in tela
+
+
+def test_chamado_de_outro_assunto_tambem_tira_da_fila(cliente, tmp_path):
+    gravar(tmp_path, PC)
+    cliente.get("/")
+    cliente.post("/ui/chamados", data={"titulo": "Mouse quebrado", "descricao": "abc", "solicitante": "Ana", "maquina": "pc-abc123"})
+    assert "PC-RH-01" not in fila(cliente) and "3 problemas novos nesta máquina" in cliente.get("/").text
+    cliente.post("/ui/chamados/1/incluir")
+    c = cliente.get("/chamados/1").json()
+    assert c["prioridade"] == "alta" and c["problemas"] == ["disco", "memoria", "drivers_problema"] and "Disco com 96%" in c["descricao"]
+    cliente.post("/ui/chamados/1/atender", data={"tecnico": "Harry"})
+    assert "Chamado 1 fechado" in cliente.post("/ui/chamados/1/fechar", data={"solucao": "Tudo feito"}).text
+    assert "Mouse quebrado" in cliente.get("/tela/fechados").text and "Mouse quebrado" not in cliente.get("/").text
+
+
+def test_problema_novo_entra_no_mesmo_chamado(cliente, tmp_path):
     gravar(tmp_path, dict(PC, alertas=["Memória de 4 GB"]), momento=1000)
     abrir(cliente)
     gravar(tmp_path, dict(PC, alertas=["Memória de 4 GB", "Disco com 91,5% de uso"]), momento=2000)
     abrir(cliente)
-    segundo = cliente.get("/chamados/2").json()
-    assert segundo["titulo"] == "PC-RH-01: disco cheio (91,5%)" and segundo["prioridade"] == "media" and segundo["problemas"] == ["disco"]
+    assert "1 problema novo nesta máquina" in cliente.get("/").text
+    cliente.post("/ui/chamados/1/incluir")
+    assert cliente.get("/chamados/1").json()["problemas"] == ["memoria", "disco"] and len(cliente.get("/chamados").json()) == 1
+    assert "problema novo" not in cliente.get("/").text
 
 
 def test_fechado_so_volta_depois_de_nova_leitura(cliente, tmp_path):
@@ -49,7 +77,7 @@ def test_fechado_so_volta_depois_de_nova_leitura(cliente, tmp_path):
     gravar(tmp_path, dict(PC, atualizado=antes), momento=1000)
     abrir(cliente)
     cliente.post("/chamados/1/fechar", json={"solucao": "Limpeza"})
-    assert "já estão em chamados" in abrir(cliente).text
+    assert "já foram resolvidos" in abrir(cliente).text and "PC-RH-01" not in fila(cliente)
     depois = (datetime.now() + timedelta(minutes=1)).isoformat(timespec="seconds")
     gravar(tmp_path, dict(PC, atualizado=depois), momento=2000)
     abrir(cliente)
@@ -68,12 +96,11 @@ def test_sem_contato_usa_os_dias_escolhidos(cliente, tmp_path):
 
 def test_formulario_com_problemas_marcados(cliente, tmp_path):
     gravar(tmp_path, dict(PC, nome=socket.gethostname()))
-    tela = cliente.get("/").text
-    assert "Este computador tem 3 problemas sem chamado" in tela and "Este computador: " in tela
+    assert "Este computador, Maria" in fila(cliente) and "Este computador: " in cliente.get("/?abrir=1").text
     cliente.post("/ui/chamados", data={"solicitante": "Ana", "descricao": "Está lento", "maquina": "pc-abc123", "problemas": ["memoria", "inventado"]})
     c = cliente.get("/chamados/1").json()
     assert "pouca memória (4 GB)" in c["titulo"] and c["descricao"].startswith("Está lento\n") and c["problemas"] == ["memoria"]
-    assert "Este computador tem 2 problemas sem chamado" in cliente.get("/").text
+    assert "2 problemas novos nesta máquina" in cliente.get("/").text
 
 
 def test_maquina_baixada_sai_da_lista_mas_fica_no_chamado(cliente, tmp_path):
@@ -81,7 +108,7 @@ def test_maquina_baixada_sai_da_lista_mas_fica_no_chamado(cliente, tmp_path):
     abrir(cliente)
     gravar(tmp_path, dict(PC, identidade="pc-outra", nome="PC-02"), momento=2000)
     assert "PC-RH-01" not in cliente.get("/tela/maquinas").text
-    assert "PC-RH-01 (Dell OptiPlex 3080)" in cliente.get("/").text
+    assert "PC-RH-01 (Dell OptiPlex 3080)" in cliente.get("/?chamado=1").text
 
 
 def test_arquivo_estragado_nao_apaga_nada(cliente, tmp_path):
@@ -93,7 +120,7 @@ def test_arquivo_estragado_nao_apaga_nada(cliente, tmp_path):
 
 def test_texto_da_maquina_nao_vira_codigo(cliente, tmp_path):
     gravar(tmp_path, dict(PC, alertas=["</script><img src=x>"]))
-    assert "<img src=x>" not in cliente.get("/").text + cliente.get("/tela/maquinas").text
+    assert "<img src=x>" not in cliente.get("/").text + cliente.get("/?abrir=1").text + cliente.get("/tela/maquinas").text
 
 
 def test_titulo_nunca_passa_do_limite():

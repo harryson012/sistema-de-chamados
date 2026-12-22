@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 NOME = "Sistema de Chamados"
-CORES = {"padrao": "Vermelho e amarelo", "roxo": "Roxo", "azul": "Azul", "verde": "Verde",
+CORES = {"padrao": "Petróleo", "roxo": "Roxo", "azul": "Azul", "verde": "Verde",
          "vermelho": "Vermelho", "laranja": "Laranja", "rosa": "Rosa"}
 MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
