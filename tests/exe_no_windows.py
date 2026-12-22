@@ -140,10 +140,14 @@ lista = INVENTARIO / "para-chamados.json"
 try:
     with urllib.request.urlopen("https://github.com/harryson012/inventario-de-maquinas/releases/latest/download/InventarioDeMaquinas.exe", timeout=60) as r:
         (TEMP / "InventarioDeMaquinas.exe").write_bytes(r.read())
-    inventario = subprocess.Popen([str(TEMP / "InventarioDeMaquinas.exe"), "--segundo-plano"])
-    fim = time.monotonic() + 120
-    while not lista.exists() and time.monotonic() < fim:
-        time.sleep(1)
+    onde = TEMP / "inventario.txt"
+    com_teste = dict(SEM_TESTE, INVENTARIO_TESTE=str(onde))
+    subprocess.Popen([str(TEMP / "InventarioDeMaquinas.exe")], env=com_teste)
+    do_inventario = esperar(onde.is_file, 60, "o inventário não abriu") and onde.read_text()
+    onde.unlink()
+    urllib.request.urlopen(do_inventario + "instalar", json.dumps({"area": False, "inicio": "fundo"}).encode(), timeout=60)
+    esperar(lista.exists, 180, "o inventário instalado não deixou a lista")
+    time.sleep(5)
     subprocess.run(["taskkill", "/f", "/im", "InventarioDeMaquinas.exe"], capture_output=True)
 except OSError as erro:
     print("sem o inventario publicado:", erro)
@@ -151,7 +155,14 @@ if lista.exists():
     maquinas = json.loads(lista.read_text(encoding="utf-8"))["maquinas"]
     print("INVENTARIO REAL", [(m["nome"], m["modelo"], m["alertas"]) for m in maquinas])
     assert socket.gethostname() in pedir(url + "tela/maquinas")
-    ok("leu a lista feita pelo inventario de verdade")
+    real = next(m for m in maquinas if m["nome"].lower() == socket.gethostname().lower())
+    if real["alertas"]:
+        antes = len(pedir(url + "chamados"))
+        pedir(url + "ui/maquinas/abrir", {"maquina": real["identidade"]}, formulario=True)
+        feito = pedir(url + "chamados")[-1]
+        print("CHAMADO REAL", feito["titulo"].encode("ascii", "replace").decode(), feito["problemas"], feito["prioridade"])
+        assert len(pedir(url + "chamados")) == antes + 1 and feito["problemas"]
+    ok("os dois programas juntos: leu a lista do inventario instalado")
 else:
     print("INVENTARIO REAL ainda nao deixa a lista")
     maquinas = [{"identidade": "pc-teste", "nome": socket.gethostname(), "tipo": "Desktop", "modelo": "OptiPlex", "atualizado": banco.agora(), "automatica": True}]
@@ -161,7 +172,7 @@ eu["alertas"] = ["Disco com 97% de uso", "Memória de 4 GB"]
 lista.write_text(json.dumps({"maquinas": maquinas}), encoding="utf-8")
 assert "Este computador tem 2 problemas sem chamado" in pedir(url)
 pedir(url + "ui/maquinas/abrir", {"maquina": eu["identidade"]}, formulario=True)
-chamado = pedir(url + "chamados/2")
+chamado = pedir(url + "chamados")[-1]
 print(chamado["titulo"].encode("ascii", "replace").decode(), chamado["prioridade"])
 assert "disco cheio (97%) e pouca memória (4 GB)" in chamado["titulo"] and chamado["prioridade"] == "alta"
 assert "Este computador tem" not in pedir(url)
