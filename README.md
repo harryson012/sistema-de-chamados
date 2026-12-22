@@ -12,13 +12,27 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ## A tela
 
-Em http://127.0.0.1:8000/ fica o painel: totais por status, tempo médio de resolução, gráfico por prioridade, formulário para abrir chamado, filtro por status e botões para atender e fechar cada chamado. A tela é gerada no servidor, sem JavaScript, e usa as mesmas regras e o mesmo banco da API.
+- **Chamados:** totais por situação, tempo médio até resolver, formulário para abrir chamado, filtro e botões para atender e fechar cada um.
+- **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um e o botão **Abrir chamado**.
+- **Ajustes:** cor e modo claro ou escuro, início com o Windows, ícone ao lado do relógio e atualização sozinha.
 
-## Máquinas do inventário
+## Chamado pronto a partir do inventário
 
-O [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) envia os computadores, tablets e celulares da equipe para cá, em **Ajustes > Sistema de chamados**. Eles aparecem na página **Máquinas**, com modelo, número de série, alertas e chamados pendentes, e podem ser escolhidos ao abrir um chamado.
+O [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) (1.7.0 ou mais novo) deixa no computador a lista das máquinas da equipe, e este sistema lê sozinho. Não precisa configurar nada quando os dois estão no mesmo computador.
 
-O sistema não tem login e por isso só atende o próprio computador. O inventário precisa rodar no mesmo computador, e envia de uma vez todas as máquinas da pasta da equipe.
+Em **Máquinas**, um clique em **Abrir chamado** registra o chamado com título, descrição, prioridade e o que fazer:
+
+| Problema | Quando aparece | Prioridade |
+|---|---|---|
+| Disco cheio | o inventário avisa que o disco está quase cheio | média, ou alta a partir de 95% de uso |
+| Pouca memória | menos memória que o mínimo do inventário | média |
+| Driver com problema | dispositivo sem driver ou com erro | média |
+| Driver desatualizado | há versão nova no Windows Update | baixa |
+| Sem contato | a máquina não roda o inventário há mais de 30 dias (muda em Ajustes) | média |
+
+Problema que já está num chamado pendente não abre outro. Depois de fechado, ele só volta a aparecer se uma leitura nova da máquina ainda mostrar o problema. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
+
+O sistema não tem login e por isso só atende o próprio computador.
 
 ## Por que este projeto
 
@@ -46,9 +60,13 @@ aberto  ──atender──▶  em_atendimento  ──fechar──▶  fechado
 
 Regras: título com pelo menos 3 letras, prioridade `baixa`, `media` ou `alta`, só chamado aberto pode ir para atendimento, chamado fechado não fecha de novo.
 
-## Baixar o programa (Windows)
+## Instalar (Windows)
 
-Baixe o **SistemaDeChamados.exe** na [última versão](https://github.com/harryson012/sistema-de-chamados/releases/latest) e dê dois cliques. O sistema sobe em http://127.0.0.1:8000 e a tela abre no navegador. O banco `chamados.db` fica na mesma pasta do programa. Para parar, feche a janela preta.
+Baixe o **SistemaDeChamados.exe** na [última versão](https://github.com/harryson012/sistema-de-chamados/releases/latest), abra e clique em **Instalar**. Ele fica no Menu Iniciar, não precisa de administrador nem do Python, e pode ser removido em Configurações > Aplicativos.
+
+Ao fechar a janela, o programa continua ao lado do relógio. Clique no ícone para abrir de novo. Para sair de vez, clique com o botão direito no ícone e em **Sair**.
+
+Os chamados ficam em `%LOCALAPPDATA%\SistemaDeChamados\chamados.db`. Até a versão 1.2.0 esse arquivo ficava na pasta do .exe: se o programa novo for aberto nessa mesma pasta, ele copia os chamados sozinho. Se não, use **Ajustes > Escolher o chamados.db**.
 
 Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**. Se o firewall perguntar, pode negar o acesso à rede: o programa só atende o próprio computador.
 
@@ -87,11 +105,14 @@ python -m pytest -v
 ```
 app/
   main.py        rotas da API e validação dos dados (FastAPI + Pydantic)
-  interface.py   tela web (HTML e CSS gerados no servidor) e formulários
+  interface.py   telas (HTML gerado no servidor) e formulários
+  maquinas.py    lê a lista deixada pelo Inventário de Máquinas
+  problemas.py   transforma os alertas em chamados: título, prioridade e o que fazer
   banco.py       comandos SQL no SQLite
   relatorio.py   cálculo dos números do relatório
+  programa/      instalação, atualização, janela, ícone ao lado do relógio, ajustes e visual
 tests/           testes com pytest; cada teste usa um banco temporário
-executavel.py    ponto de entrada do .exe (PyInstaller): sobe a API e abre o navegador
+executavel.py    ponto de entrada do .exe (PyInstaller)
 ```
 
 ## Próximos passos
@@ -100,7 +121,7 @@ executavel.py    ponto de entrada do .exe (PyInstaller): sobe a API e abre o nav
 - [ ] Login de técnico
 - [ ] Rodar com Docker
 - [ ] Publicar na nuvem (Azure App Service)
-- [ ] Receber o inventário do [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) junto com o chamado
+- [x] Receber o inventário do [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) junto com o chamado
 
 ## Tecnologias
 
