@@ -141,6 +141,7 @@ class Programa:
         self.janelas = 0
         self.avisar_ao_fechar = False  # ligado quando a janela abre, para avisar uma vez a cada vez que ela fecha
         self.porta_segura, self.erro_rede = 0, ""  # acesso dos outros técnicos, com HTTPS
+        self.esquecer = False  # a janela abriu: quando fechar, acaba a sessão de quem não pediu para continuar
         self.mudancas = 0  # a janela aberta se atualiza quando este número anda
         self.erro_copia = ""
         self.ocupado_com_tarefas = threading.Lock()
@@ -160,7 +161,7 @@ class Programa:
     def janela_abriu(self):
         with self.trava:
             self.janelas += 1
-            self.avisar_ao_fechar = True
+            self.avisar_ao_fechar = self.esquecer = True
 
     def janela_fechou(self):
         with self.trava:
@@ -187,6 +188,10 @@ class Programa:
             self._avisar_que_continua()
             if not self.sem_janela():
                 continue
+            if self.esquecer:
+                self.esquecer = False
+                with closing(banco.conectar()) as con:
+                    contas.esquecer_daqui(con)
             if not self.bandeja.visivel:
                 break
             if time.monotonic() > proxima_busca:

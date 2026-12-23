@@ -40,6 +40,7 @@ _ICONES = {
     "fechados": "<path d='M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z'/><path d='M9 12l2 2 4-4'/>",
     "tarefas": "<path d='M4 9a8 8 0 0 1 14-3l2 2M20 4v4h-4M20 15a8 8 0 0 1-14 3l-2-2M4 20v-4h4'/>",
     "prender": "<path d='M4 5h16v14H4zM9 5v14M13 9l3 3-3 3'/>",
+    "olho": "<path d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/><circle cx='12' cy='12' r='2.8'/>",
     "modo": "<circle cx='12' cy='12' r='9'/><path d='M12 3v18a9 9 0 0 0 0-18z' fill='currentColor'/>",
 }
 
@@ -241,6 +242,21 @@ SCRIPT_MARCAR = """
     onde.sort(function (a, b) { return b[0] - a[0]; }); var limite = Infinity;
     onde.forEach(function (o) { if (o[1] > limite) return; limite = o[0]; var resto = no.splitText(o[0]); resto.splitText(o[1] - o[0]); var m = document.createElement('mark'); resto.parentNode.replaceChild(m, resto); m.appendChild(resto); });
   });
+})();
+"""
+
+# A porta: hora que anda, mostrar a senha, força da senha e o código para copiar.
+SCRIPT_ENTRAR = """
+(function () {
+  var el = function (i) { return document.getElementById(i); }, hora = document.querySelector('.hora-grande time'), dia = document.querySelector('.dia-inteiro');
+  function andar() { var a = new Date(); hora.textContent = ('0' + a.getHours()).slice(-2) + ':' + ('0' + a.getMinutes()).slice(-2); dia.style.setProperty('--agora', (a.getHours() * 60 + a.getMinutes()) / 14.4 + '%'); }
+  setInterval(andar, 5000);
+  document.querySelectorAll('.ver').forEach(function (b) { b.addEventListener('click', function () { var c = b.previousElementSibling, mostrar = c.type === 'password'; c.type = mostrar ? 'text' : 'password'; b.setAttribute('aria-pressed', String(mostrar)); b.setAttribute('aria-label', mostrar ? 'Esconder a senha' : 'Mostrar a senha'); c.focus(); }); });
+  document.querySelectorAll('.maiusculas').forEach(function (p) { var c = p.parentNode.querySelector('input'); ['keydown', 'keyup'].forEach(function (n) { c.addEventListener(n, function (ev) { if (ev.getModifierState) p.hidden = !ev.getModifierState('CapsLock'); }); }); c.addEventListener('blur', function () { p.hidden = true; }); });
+  document.querySelectorAll('[data-forca]').forEach(function (q) { el(q.dataset.forca).addEventListener('input', function () {
+    var s = this.value, n = s.length < 8 ? 0 : Math.min(3, 1 + (s.length >= 12) + (/[a-z]/i.test(s) && /[^a-z]/i.test(s) && s.length >= 10)); q.dataset.nivel = s ? n : ''; q.querySelector('b').style.width = (s ? [12, 40, 72, 100][n] : 0) + '%'; q.querySelector('span').textContent = !s ? 'Use 8 caracteres ou mais' : ['Curta demais', 'Serve, mas pode ser maior', 'Boa', 'Forte'][n];
+  }); });
+  if (el('copiar-codigo')) el('copiar-codigo').addEventListener('click', function () { var b = this; function mao() { getSelection().selectAllChildren(el('codigo')); b.textContent = 'Aperte Ctrl+C para copiar'; } if (!navigator.clipboard) return mao(); navigator.clipboard.writeText(el('codigo').textContent).then(function () { b.textContent = 'Copiado'; }, mao); });
 })();
 """
 

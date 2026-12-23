@@ -91,6 +91,12 @@ def pedir(url, dados=None, formulario=False):
         raise SystemExit(f"FALHOU: {url} {erro.code} {erro.read().decode()}") from None
 
 
+def pedir_tela(url):
+    """Como o navegador pede uma página: sem sessão, cai na tela de entrar."""
+    with navegador.open(urllib.request.Request(url, headers={"Accept": "text/html"}), timeout=60) as resposta:
+        return resposta.read().decode()
+
+
 def novo_endereco():
     return esperar(lambda: AVISO.is_file() and AVISO.read_text(), 60, "o programa não abriu")
 
@@ -317,9 +323,11 @@ esperar(lambda: pedir(url + "programa/identidade")["aviso"] == AINDA, 8, "não a
 time.sleep(14)
 print("depois de fechar: icone", bool(achar_relogio()), "rodando", rodando(), "janelas", janelas.abertas())
 assert achar_relogio(), (DADOS / "erro.log").read_text(encoding="utf-8") if (DADOS / "erro.log").exists() else "sem erro.log"
+esperar(lambda: "Entre na sua conta" in pedir_tela(url), 15, "não pediu o login de novo depois de fechar a janela")
+pedir(url + "entrar", dict(CONTA, lembrar="sim"), formulario=True)
 tela = pedir(url)
 assert "Chamado antigo" in tela, tela[tela.find("<main"):][:3000]
-ok("fechou a janela e continuou ao lado do relogio")
+ok("fechou a janela, continuou ao lado do relogio e pediu o login de novo")
 clicar_relogio()
 esperar(lambda: len(janelas.abertas()) == 1, 40, "a janela não abriu de novo")
 pedir(url + "programa/config", {"relogio": "nao"})

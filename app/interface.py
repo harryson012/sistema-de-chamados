@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from . import NOVIDADES, __version__, banco, categorias, contas, copias, estoque, feriados, maquinas as inventario, mensal, planilha, prazos, problemas as regras, relatorio, solucoes
 from .programa import atualizar, config, instalar, pdf
 from .programa.servidor import programa
-from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_ANOTAR, SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_GRAFICOS, SCRIPT_INDICE, SCRIPT_INSTALAR, SCRIPT_MARCAR,
+from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_ANOTAR, SCRIPT_BUSCA, SCRIPT_ENTRAR, SCRIPT_FORMULARIO, SCRIPT_GRAFICOS, SCRIPT_INDICE, SCRIPT_INSTALAR, SCRIPT_MARCAR,
                               SCRIPT_MODO, icone)
 
 NOMES_PRIORIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
@@ -92,7 +92,7 @@ def _feriado(dia, ajustes):
     return f", {_e(nome)}" if nome else ""
 
 
-def _moldura(corpo, atual="", scripts=(), titulo=config.NOME, busca="", resumo=""):
+def _moldura(corpo, atual="", scripts=(), titulo=config.NOME, busca="", resumo="", classe="instalar"):
     """O título é igual em todas as telas: é por ele que o programa reconhece a própria janela."""
     ajustes = config.carregar()
     topo = rodape = ""
@@ -129,7 +129,7 @@ def _moldura(corpo, atual="", scripts=(), titulo=config.NOME, busca="", resumo="
 <script>{SCRIPT_MODO}</script>
 <style>{ESTILO}</style>
 </head>
-<body{'' if atual else ' class="instalar"'}>
+<body{'' if atual else f' class="{classe}"'}>
 {topo}{corpo}
 {rodape}
 {codigo}</body>
@@ -161,6 +161,18 @@ def _aviso(texto, erro=False):
 def _toco():
     """O canhoto azul das telas de entrada."""
     return f"<aside class='toco'>{LOGO}<b>Sistema de Chamados</b><span>Versão {__version__}</span></aside>"
+
+
+def _porta(corpo):
+    """A tela de entrada inteira: de um lado a hora e a linha do dia, do outro a ficha para entrar. Nada dos chamados aparece aqui."""
+    agora = datetime.now()
+    minuto = 100 * (agora.hour * 60 + agora.minute) / 1440
+    horas = "".join(f"<span style='left:{100 * h / 24:.2f}%'>{h}h</span>" for h in range(0, 25, 4))
+    ola = "Bom dia" if 5 <= agora.hour < 12 else "Boa tarde" if 12 <= agora.hour < 18 else "Boa noite"
+    dia = f"{DIAS[agora.weekday()]}, {agora.day} de {MESES[agora.month - 1]}"
+    return _moldura(f"""<div class='porta'><section class='mural' aria-hidden='true'><div class='casa'>{LOGO}<b>{config.NOME}</b></div>
+<div class='hora-grande'><p>{ola}. Hoje é {dia[:1].lower() + dia[1:]}{_feriado(agora.date(), config.carregar())}.</p><time>{agora:%H:%M}</time></div><div class='dia-inteiro' style='--agora:{minuto:.2f}%'>{horas}<i></i></div></section>
+<section class='ficha'><button class='modo' type='button' title='Claro ou escuro' aria-label='Trocar entre claro e escuro'>{icone('modo')}</button><main>{corpo}</main><footer>Versão {__version__}</footer></section></div>""", scripts=[SCRIPT_ENTRAR], classe="na-porta")
 
 
 def _opcoes(opcoes, atual):

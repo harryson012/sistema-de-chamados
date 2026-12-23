@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import banco, categorias, contas, tarefas
-from .interface import LOGO, MESES, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _toco, pagina_ajustes
+from .interface import MESES, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _porta, pagina_ajustes
 from .programa import config, seguro
 from .programa.servidor import programa
+from .programa.visual import icone
 
 
 def _ir_para(destino):
@@ -21,41 +22,47 @@ def _ir_para(destino):
 
 def _passo(titulo, texto, corpo, erro=""):
     aviso = f"<p class='nota erro' role='alert'>{_e(erro[:1].upper() + erro[1:])}.</p>" if erro else ""
-    return _moldura(f"<div class='bilhete-grande'><main class='passo'>{LOGO}<div><h1>{titulo}</h1><p>{texto}</p></div>{aviso}{corpo}</main>{_toco()}</div>")
+    return _porta(f"<div class='passo-topo'><h1>{titulo}</h1><p>{texto}</p></div>{aviso}{corpo}")
 
 
-def _campo(nome, rotulo, tipo="text", extra=""):
-    return f"<label class='rotulo'>{rotulo}<input class='campo' name='{nome}' type='{tipo}' required maxlength='200' {extra}></label>"
+def _campo(nome, rotulo, tipo="text", extra="", ao_lado=""):
+    ver = f"<button type='button' class='ver' aria-label='Mostrar a senha' aria-pressed='false'>{icone('olho')}</button>" if tipo == "password" else ""
+    caps = "<p class='maiusculas suave' hidden>A tecla Caps Lock está ligada.</p>" if tipo == "password" else ""
+    return (f"<div class='rotulo'><div><label for='l-{nome}'>{rotulo}</label>{ao_lado}</div><div class='com-ver'><input class='campo' id='l-{nome}' name='{nome}' type='{tipo}' required maxlength='200' {extra}>{ver}</div>{caps}</div>")
+
+
+def _forca():
+    return "<p class='forca suave' data-forca='l-senha' aria-live='polite'><i><b></b></i><span>Use 8 caracteres ou mais</span></p>"
 
 
 def pagina_entrar(ir="/", erro="", usuario=""):
     corpo = f"""<form method='post' action='/entrar' class='entrar'><input type='hidden' name='ir' value='{_e(_ir_para(ir))}'>
 {_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}'" + ("" if usuario else " autofocus"))}
-{_campo('senha', 'Senha', 'password', "autocomplete='current-password'" + (" autofocus" if usuario else ""))}
-<label class='marcar'><input type='checkbox' name='lembrar' value='sim' checked> Continuar conectado neste computador por {contas.DIAS_LEMBRADO} dias</label>
-<div class='botoes'><button class='btn acao grande'>Entrar</button><a class='btn grande' href='/recuperar'>Esqueci a senha</a></div></form>"""
-    return _passo("Entrar", "Use a conta que o administrador criou para você.", corpo, erro)
+{_campo('senha', 'Senha', 'password', "autocomplete='current-password'" + (" autofocus" if usuario else ""), "<a href='/recuperar'>Esqueci a senha</a>")}
+<label class='marcar'><input type='checkbox' name='lembrar' value='sim'> Continuar conectado por {contas.DIAS_LEMBRADO} dias</label>
+<button class='btn acao grande'>Entrar</button></form>"""
+    return _passo("Entre na sua conta", "Use o usuário que o administrador criou para você.", corpo, erro)
 
 
 def pagina_primeira(erro="", nome="", usuario=""):
-    corpo = f"""<form method='post' action='/criar-conta' class='entrar'>{_campo('nome', 'Seu nome', extra=f"value='{_e(nome or config.carregar()['tecnico'])}' autofocus")}
+    corpo = f"""<form method='post' action='/criar-conta' class='entrar'>{_campo('nome', 'Seu nome', extra=f"autocomplete='name' value='{_e(nome or config.carregar()['tecnico'])}' autofocus")}
 {_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' placeholder='Ex.: harry' value='{_e(usuario)}'")}
-{_campo('senha', f'Senha, com {contas.MINIMO_SENHA} caracteres ou mais', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}
+{_campo('senha', 'Senha', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}{_forca()}
 {_campo('repetir', 'Repita a senha', 'password', "autocomplete='new-password'")}
-<div class='botoes'><button class='btn acao grande'>Criar conta</button></div></form>"""
-    return _passo("Crie a conta do administrador", "O sistema agora pede login. Esta primeira conta é a que cadastra os outros técnicos.", corpo, erro)
+<button class='btn acao grande'>Criar conta</button></form>"""
+    return _passo("Crie a conta do administrador", "É a primeira conta do sistema, e é ela que cadastra os outros técnicos.", corpo, erro)
 
 
 def pagina_recuperar(erro="", usuario=""):
-    corpo = f"""<form method='post' action='/recuperar' class='entrar'>{_campo('usuario', 'Usuário', extra=f"autocapitalize='none' value='{_e(usuario)}' autofocus")}
-{_campo('codigo', 'Código de recuperação', extra="placeholder='XXXXX-XXXXX-XXXXX-XXXXX' autocomplete='off'")}{_campo('senha', 'Senha nova', 'password', "autocomplete='new-password'")}
-<div class='botoes'><button class='btn acao grande'>Trocar a senha</button><a class='btn grande' href='/entrar'>Voltar</a></div></form>"""
-    return _passo("Esqueci a senha", "Use o código que apareceu quando a conta foi criada. Se não tem o código, peça a um administrador para trocar a sua senha em Ajustes.", corpo, erro)
+    corpo = f"""<form method='post' action='/recuperar' class='entrar'>{_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}' autofocus")}
+{_campo('codigo', 'Código de recuperação', extra="placeholder='XXXXX-XXXXX-XXXXX-XXXXX' autocomplete='off'")}{_campo('senha', 'Senha nova', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}{_forca()}
+<button class='btn acao grande'>Trocar a senha</button><a class='voltar' href='/entrar'>Voltar para entrar</a></form>"""
+    return _passo("Crie uma senha nova", "Use o código que apareceu quando a conta foi criada. Se não tem o código, um administrador pode trocar a sua senha em Ajustes.", corpo, erro)
 
 
 def pagina_codigo(conta, codigo, voltar="/"):
     dono = "Guarde este código" if conta["id"] == contas.atual()["id"] or not contas.atual()["id"] else f"Entregue este código a {_e(conta['nome'])}"
-    corpo = f"<p class='codigo'>{codigo}</p><div class='botoes'><a class='btn acao grande' href='{_e(voltar)}'>Já guardei</a></div>"
+    corpo = f"<p class='codigo' id='codigo'>{codigo}</p><div class='entrar'><button type='button' class='btn grande' id='copiar-codigo'>Copiar</button><a class='btn acao grande' href='{_e(voltar)}'>Já guardei, continuar</a></div>"
     return _passo(dono, "Ele troca a senha da conta se ela for esquecida, e aparece só esta vez. Anote num lugar seguro, fora deste computador.", corpo)
 
 
@@ -186,7 +193,7 @@ def criar_rotas(obter_conexao):
             conta, codigo = contas.criar(con, nome, usuario, senha, contas.ADMIN)
         except ValueError as erro:
             return HTMLResponse(pagina_primeira(str(erro), nome, usuario), 400)
-        return com_sessao(HTMLResponse(pagina_codigo(conta, codigo)), con, conta, True, pedido)
+        return com_sessao(HTMLResponse(pagina_codigo(conta, codigo)), con, conta, False, pedido)
 
     @router.get("/recuperar", response_class=HTMLResponse)
     def tela_recuperar():

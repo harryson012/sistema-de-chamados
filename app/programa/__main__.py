@@ -8,7 +8,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .. import banco
+from .. import banco, contas
 from . import atualizar, config, instalar, janelas
 
 PORTAS_REDE = range(8443, 8450)  # para os outros técnicos, com criptografia
@@ -91,6 +91,10 @@ def abrir_programa(fundo=False):
     if instalar.esta_instalado():
         instalar.registrar(sys.executable)  # mantém a versão certa em Aplicativos instalados
     preparar_banco()
+    if veio_de is None:  # quem se atualizou ou reabriu sozinho não faz a pessoa entrar de novo
+        con = banco.conectar()
+        contas.esquecer_daqui(con)
+        con.close()
 
     import uvicorn
     from ..main import app

@@ -6,6 +6,8 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ![Testes](https://github.com/harryson012/sistema-de-chamados/actions/workflows/testes.yml/badge.svg)
 
+![Tela de entrada](docs/entrar.png)
+
 ![Tela do sistema de chamados](docs/tela.png)
 
 ![Chamados fechados](docs/fechados.png)
@@ -43,7 +45,7 @@ Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele apar
 
 ## Login e outros técnicos
 
-Na primeira vez, o programa pede para criar a conta do **administrador**, que cadastra as outras em **Ajustes > Contas da equipe**. O **técnico** abre, atende e fecha chamados; só o administrador muda ajustes, contas e tarefas. Cada conta tem um código de recuperação, mostrado uma vez, que troca a senha esquecida.
+Na primeira vez, o programa pede para criar a conta do **administrador**, que cadastra as outras em **Ajustes > Contas da equipe**. O **técnico** abre, atende e fecha chamados; só o administrador muda ajustes, contas e tarefas. O programa pede o login toda vez que a janela abre; quem marca **Continuar conectado por 30 dias** entra direto. Cada conta tem um código de recuperação, mostrado uma vez, que troca a senha esquecida.
 
 Para outros técnicos usarem os mesmos chamados, ligue **Ajustes > Outros técnicos na rede** no computador que guarda os chamados. Os outros abrem o endereço mostrado ali pelo navegador e entram com a própria conta. Vem desligado. Antes de ligar, saiba que:
 

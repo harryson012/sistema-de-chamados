@@ -22,6 +22,10 @@ O Sistema de Chamados trata de **tempo e fila**. Toda decisão visual parte daí
 
 O chamado parado sai da linha do dia, porque não tem hora para vencer, e a barra do prazo fica listrada.
 
+## A porta
+
+De um lado, a hora grande e o dia inteiro numa linha, com o bilhete na hora de agora. Do outro, a ficha para entrar, separada pelo picotado do canhoto. Nenhum dado dos chamados aparece antes do login.
+
 ## Sinais (`app/programa/estilo.py`, bloco SINAIS)
 
 | Grupo | Valores |

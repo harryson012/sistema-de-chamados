@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS contas (
 CREATE TABLE IF NOT EXISTS sessoes (
     codigo        TEXT PRIMARY KEY,
     conta         INTEGER NOT NULL,
-    vence_em      TEXT NOT NULL
+    vence_em      TEXT NOT NULL,
+    lembrada      INTEGER NOT NULL DEFAULT 0,
+    aqui          INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -240,7 +242,8 @@ def abrir_sessao(conexao, conta_id, lembrar=False):
     codigo, agora = secrets.token_urlsafe(32), datetime.now()
     vence = agora + (timedelta(days=DIAS_LEMBRADO) if lembrar else timedelta(hours=HORAS_SESSAO))
     conexao.execute("DELETE FROM sessoes WHERE vence_em < ?", (agora.isoformat(timespec="seconds"),))
-    conexao.execute("INSERT INTO sessoes (codigo, conta, vence_em) VALUES (?, ?, ?)", (_marca(codigo), conta_id, vence.isoformat(timespec="seconds")))
+    conexao.execute("INSERT INTO sessoes (codigo, conta, vence_em, lembrada, aqui) VALUES (?, ?, ?, ?, ?)",
+                    (_marca(codigo), conta_id, vence.isoformat(timespec="seconds"), int(lembrar), int(e_local())))
     conexao.commit()
     return codigo
 
@@ -255,6 +258,12 @@ def da_sessao(conexao, codigo):
 
 def fechar_sessao(conexao, codigo):
     conexao.execute("DELETE FROM sessoes WHERE codigo = ?", (_marca(codigo or ""),))
+    conexao.commit()
+
+
+def esquecer_daqui(conexao):
+    """A janela deste computador fechou: quem não pediu para continuar conectado entra de novo na próxima vez."""
+    conexao.execute("DELETE FROM sessoes WHERE aqui = 1 AND lembrada = 0")
     conexao.commit()
 
 

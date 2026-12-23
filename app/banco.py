@@ -103,6 +103,8 @@ def conectar(caminho=None):
 def preparar(conexao):
     """Cria o que falta no banco, novo ou de uma versão anterior."""
     conexao.executescript(ESQUEMA + contas.ESQUEMA)
+    if "aqui" not in [c["name"] for c in conexao.execute("PRAGMA table_info(sessoes)")]:
+        conexao.executescript("DROP TABLE sessoes;" + contas.ESQUEMA)  # até a 2.1.0 todo mundo ficava conectado: agora entra uma vez
     for tabela, coluna, tipo in COLUNAS_NOVAS:
         if coluna not in [c["name"] for c in conexao.execute(f"PRAGMA table_info({tabela})")]:
             conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")

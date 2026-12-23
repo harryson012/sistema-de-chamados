@@ -261,3 +261,31 @@ def test_ano_da_tarefa_marca_cada_data():
     ano = _ano_da_tarefa(tarefa, date(2026, 12, 23))
     assert ano.count("<i ") == 11 and "28/02/2027" in ano and "31/03/2027" in ano  # fevereiro não tem dia 31
     assert "Repete o ano todo" in _ano_da_tarefa({"proxima": "2026-12-24", "cada": 1, "unidade": "dia", "dia": 24}, date(2026, 12, 23))
+
+
+def test_porta_pede_login_a_cada_abertura(limpo):
+    n = limpo()
+    assert "Crie a conta do administrador" in primeira(n, repetir="outra").text
+    primeira(n)
+    assert n.get("/").status_code == 200
+    contas.esquecer_daqui(n.con)  # a janela fechou
+    r = n.get("/", follow_redirects=True).text
+    assert "Entre na sua conta" in r and "name='lembrar' value='sim'>" in r and "trilho'" not in r
+    n.post("/entrar", data={"usuario": "harry", "senha": SENHA, "lembrar": "sim"})
+    contas.esquecer_daqui(n.con)
+    assert n.get("/").status_code == 200
+    config.salvar(rede="sim")
+    fora = limpo("192.168.0.20", "https://192.168.0.10:8443")
+    fora.post("/entrar", data={"usuario": "harry", "senha": SENHA})
+    contas.esquecer_daqui(n.con)  # a janela daqui não derruba quem está em outro computador
+    assert fora.get("/").status_code == 200
+
+
+def test_sessao_da_versao_antiga_nao_vale(tmp_path):
+    caminho = str(tmp_path / "antigo.db")
+    c = sqlite3.connect(caminho)
+    c.executescript("CREATE TABLE sessoes (codigo TEXT PRIMARY KEY, conta INTEGER NOT NULL, vence_em TEXT NOT NULL); INSERT INTO sessoes VALUES ('x', 1, '2099-01-01');")
+    c.close()
+    c = banco.conectar(caminho)
+    assert c.execute("SELECT COUNT(*) FROM sessoes").fetchone()[0] == 0 and contas.abrir_sessao(c, 1)
+    c.close()
