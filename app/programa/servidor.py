@@ -26,7 +26,7 @@ IDENTIDADE = "sistema-de-chamados"
 LOCAIS = ("127.0.0.1", "localhost")
 ESPERA_ABRIR = 90   # segundos para a janela aparecer
 ESPERA_FECHAR = 8   # segundos sem janela até valer como fechada (trocar de página leva menos que isso)
-ENTRE_TAREFAS = 2  # segundos entre uma olhada nos pedidos e no inventário e outra
+ENTRE_TAREFAS = 20  # segundos entre uma olhada nos pedidos e no inventário e outra
 ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
 
 
