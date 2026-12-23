@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import banco, categorias, contas, tarefas
-from .interface import LOGO, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _toco, pagina_ajustes
+from .interface import LOGO, MESES, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _toco, pagina_ajustes
 from .programa import config
 from .programa.servidor import programa
 
@@ -93,12 +93,36 @@ def _secao_rede(ajustes):
 <p class='recado' id='r-rede' role='status'></p></div></section>"""
 
 
+def _meses_da_agenda(hoje=None):
+    """Os doze meses à frente, em cima das faixas."""
+    hoje = hoje or date.today()
+    return "<div class='meses' aria-hidden='true'>" + "".join(f"<span>{MESES[(hoje.month - 1 + n) % 12][:3]}</span>" for n in range(12)) + "</div>"
+
+
+def _ano_da_tarefa(t, hoje=None):
+    """Uma marca em cada data dos próximos doze meses. Muito frequente, vira uma faixa cheia."""
+    hoje = hoje or date.today()
+    comeco = hoje.replace(day=1)
+    fim, data, marcas = date(comeco.year + 1, comeco.month, 1), date.fromisoformat(t["proxima"]), []
+    while data < fim and len(marcas) < 60:
+        marcas.append(data)
+        data = tarefas.seguinte(data, t["cada"], t["unidade"], t["dia"])
+
+    def onde(d):  # cada mês ocupa um doze avos, tenha 28 ou 31 dias
+        return 100 * ((d.year - comeco.year) * 12 + d.month - comeco.month + (d.day - 1) / 31) / 12
+    if len(marcas) >= 60:
+        dentro = f"<i class='cheia' style='left:{onde(marcas[0]):.1f}%'></i>"
+    else:
+        dentro = "".join(f"<i style='left:{onde(d):.1f}%;--k:{k}' title='{d:%d/%m/%Y}'></i>" for k, d in enumerate(marcas))
+    return f"<div class='faixa' role='img' aria-label='{len(marcas)} vezes nos próximos doze meses'>{dentro}</div>" if len(marcas) < 60 else f"<div class='faixa' role='img' aria-label='Repete o ano todo'>{dentro}</div>"
+
+
 def pagina_tarefas(lista, erro="", recado=""):
-    itens = "".join(f"""<article class='item'><time>{date.fromisoformat(t['proxima']):%d/%m}</time><div><h3>{_e(t['titulo'])}</h3><p class='suave'>{tarefas.frequencia(t)}, próxima em {date.fromisoformat(t['proxima']):%d/%m/%Y}. Prioridade {NOMES_PRIORIDADE[t['prioridade']].lower()}, {_e(t['categoria'])}</p></div>
-<form method='post' action='/ui/tarefas/{t['id']}/excluir'><button class='btn'>Excluir</button></form></article>""" for t in lista)
-    aviso = f"<p class='nota erro' role='alert'>{_e(erro)}</p>" if erro else f"<p class='nota' role='status'>{_e(recado)}</p>" if recado else ""
-    corpo = f"""<main class='tela com-lado'><div class='trabalho' style='gap:20px'><div><h1>Tarefas que se repetem</h1><p class='suave'>No dia marcado, o chamado abre sozinho. Se o da vez anterior ainda está aberto, não abre outro.</p></div>{aviso}
-{f"<section class='linhas'>{itens}</section>" if itens else "<p>Nenhuma ainda. Um exemplo: limpeza dos computadores, a cada 3 meses.</p>"}</div>
+    itens = "".join(f"""<article class='repete' style='--n:{n}'><time datetime='{t['proxima']}'><b>{date.fromisoformat(t['proxima']).day}</b>{MESES[date.fromisoformat(t['proxima']).month - 1][:3]}</time><div><h3>{_e(t['titulo'])}</h3><p class='suave'>{tarefas.frequencia(t)}, próxima em {date.fromisoformat(t['proxima']):%d/%m/%Y}. Prioridade {NOMES_PRIORIDADE[t['prioridade']].lower()}, {_e(t['categoria'])}</p></div>
+<form method='post' action='/ui/tarefas/{t['id']}/excluir'><button class='btn'>Excluir</button></form>{_ano_da_tarefa(t)}</article>""" for n, t in enumerate(lista))
+    aviso = _aviso(_e(erro), True) if erro else _aviso(_e(recado)) if recado else ""
+    corpo = f"""<div class='avisos'>{aviso}</div><main class='tela com-lado'><div class='trabalho'><div><h1>Tarefas que se repetem</h1><p class='suave'>No dia marcado, o chamado abre sozinho. Se o da vez anterior ainda está aberto, não abre outro.</p></div>
+{f"<section class='agenda'>{_meses_da_agenda()}{itens}</section>" if itens else "<p>Nenhuma ainda. Um exemplo: limpeza dos computadores, a cada 3 meses.</p>"}</div>
 <aside class='lado'><h2>Nova tarefa</h2><form method='post' action='/ui/tarefas' class='excel'><label>Título<input class='campo' name='titulo' required minlength='3' maxlength='120' placeholder='Ex.: Limpeza dos computadores'></label>
 <label>O que fazer<textarea class='campo' name='descricao' maxlength='5000'></textarea></label>
 <label>A cada<span class='em-linha'><input class='campo curto' type='number' name='cada' min='1' max='365' value='1' required><select class='campo' name='unidade' style='width:auto'>{_opcoes({'dia': 'dias', 'semana': 'semanas', 'mes': 'meses'}, 'mes')}</select></span></label>
@@ -223,7 +247,7 @@ def criar_rotas(obter_conexao):
                       "<a class='btn' href='/tela/tarefas'>Ver as tarefas</a></div></section>")
         if admin and contas.e_local():
             antes += _secao_rede(config.carregar())
-        aviso = f"<p class='nota erro' role='alert'>{_e(erro)}</p>" if erro else f"<p class='nota' role='status'>{_e(recado)}</p>" if recado else ""
+        aviso = _aviso(_e(erro), True) if erro else _aviso(_e(recado)) if recado else ""
         return pagina_ajustes(bool(banco.listar(con)), aviso, antes, admin and contas.e_local())
 
     @router.get("/tela/tarefas", response_class=HTMLResponse)

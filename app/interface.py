@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from . import NOVIDADES, __version__, banco, categorias, contas, copias, maquinas as inventario, planilha, prazos, problemas as regras, relatorio, solucoes
 from .programa import atualizar, config, instalar
 from .programa.servidor import programa
-from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_ANOTAR, SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_INSTALAR,
+from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCRIPT_ANOTAR, SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_GRAFICOS, SCRIPT_INDICE, SCRIPT_INSTALAR, SCRIPT_MARCAR,
                               SCRIPT_MODO, icone)
 
 NOMES_PRIORIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
@@ -450,32 +450,90 @@ def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, a
 # ---------- Fechados, Máquinas e Busca ----------
 
 def _item_fechado(c):
-    tecnico = _e(c["tecnico"] or "Sem técnico")
-    return (f"<article class='item alto achavel'><div class='quanto' style='flex:0 0 112px'>{_tempo(relatorio.minutos_entre(c['aberto_em'], c['fechado_em']))}<small>para resolver</small></div>"
+    tecnico, tarde = _e(c["tecnico"] or "Sem técnico"), prazos.situacao(c) == "atrasado"
+    nota = f"<span class='nota-dada' title='Nota de quem pediu'>{c['nota']} de 5</span>" if c["nota"] else ""
+    return (f"<article class='resolvido achavel'><div class='quanto{' tarde' if tarde else ''}'>{_tempo(relatorio.minutos_entre(c['aberto_em'], c['fechado_em']))}<small>{'depois do prazo' if tarde else 'para resolver'}</small></div>"
             f"<div><h3><a href='/?chamado={c['id']}'>{_e(c['titulo'])}</a></h3><p>{_e(c['solucao'])}</p><p class='suave'>{_e(c['solicitante'])}. Chamado {c['id']}, {_prioridade_escrita(c)}, {_e(c['categoria'].lower())}</p></div>"
-            f"<div class='quando'>{tecnico}<p class='suave'>{_dia(c['fechado_em'])}</p></div></article>")
+            f"<div class='quando'>{tecnico}<span class='suave'>às {c['fechado_em'][11:16]}</span>{nota}</div></article>")
 
 
 def _so_fechados(todos):
     return sorted((c for c in todos if c["status"] == "fechado"), key=lambda c: c["fechado_em"], reverse=True)
 
 
+DIAS_DO_GRAFICO = 30
+
+
+def _por_dia(fechados):
+    """Quantos fecharam em cada um dos últimos 30 dias, separando os que passaram do prazo."""
+    hoje = datetime.now().date()
+    dias = [hoje - timedelta(days=n) for n in range(DIAS_DO_GRAFICO - 1, -1, -1)]
+    contagem = {d: [0, 0] for d in dias}
+    for c in fechados:
+        dia = datetime.fromisoformat(c["fechado_em"]).date()
+        if dia in contagem:
+            contagem[dia][prazos.situacao(c) == "atrasado"] += 1
+    topo = max(sum(v) for v in contagem.values()) or 1
+    colunas = ""
+    for n, (dia, (bem, tarde)) in enumerate(contagem.items()):
+        total = bem + tarde
+        dica = f"{dia:%d/%m}: {_quantos(total, 'fechado', 'fechados')}" + (f", {tarde} depois do prazo" if tarde else "")
+        barras = "".join(f"<i class='{classe}' style='height:{100 * valor / topo:.1f}%'></i>" for classe, valor in (("tarde", tarde), ("bem", bem)) if valor)
+        rotulo = f"<small>{dia:%d/%m}</small>" if n in (0, 10, 20) else "<small class='fim'>hoje</small>" if n == DIAS_DO_GRAFICO - 1 else ""
+        colunas += f"<div class='coluna{' folga' if dia.weekday() > 4 else ''}' style='--n:{n}' tabindex='{0 if total else -1}' data-dica='{dica}' aria-label='{dica}'>{barras}{rotulo}</div>"
+    return f"<figure class='por-dia'><figcaption><h2>Fechados por dia</h2><span class='suave'>Últimos {DIAS_DO_GRAFICO} dias. Mais alto: {_quantos(topo, 'chamado', 'chamados') if fechados else 'nenhum'}</span></figcaption><div class='colunas'>{colunas}</div></figure>"
+
+
+def _anel(parte, total, nome, embaixo):
+    """Anel de proporção. O número vai no meio e a conta, embaixo."""
+    pct = round(100 * parte / total) if total else 0
+    return (f"<div class='anel'><svg viewBox='0 0 120 120' role='img' aria-label='{nome}: {pct}%'><circle class='fundo' cx='60' cy='60' r='50'/>"
+            f"<circle class='parte' cx='60' cy='60' r='50' pathLength='100' stroke-dasharray='{pct} 100'/></svg><b>{f'{pct}%' if total else '-'}</b><div><h2>{nome}</h2><span class='suave'>{embaixo}</span></div></div>")
+
+
+def _barras(itens):
+    """Barras deitadas, da maior para a menor."""
+    topo = max((n for _, n in itens), default=0) or 1
+    return "".join(f"<div class='deitada' style='--n:{k}'><span>{_e(nome)}</span><b>{n}</b><div class='medida'><i style='width:{100 * n / topo:.0f}%'></i></div></div>" for k, (nome, n) in enumerate(itens))
+
+
+def _exportar(todos):
+    meses = "".join(f"<option value='{m}'>{planilha.nome_do_mes(m)}</option>" for m in planilha.meses(todos))
+    if not meses:
+        return "", ""
+    return ("<button class='btn' type='button' data-abrir='d-exportar'>" + icone("baixar") + "Exportar em Excel</button>",
+            f"""<dialog id='d-exportar'><h2>Exportar em Excel</h2><form class='excel' action='/tela/relatorio.xlsx' data-baixa><label>Relatório em Excel<select class='campo' name='mes'>{meses}<option value=''>Todo o período</option></select></label>
+<p class='suave'>Traz um resumo e a lista de chamados, com solução, prazo e nota.</p><div class='andamento' hidden><div class='barra'><i style='width:0'></i></div><p role='status'></p></div>
+<div class='botoes'><button class='btn' type='button' data-fechar>Fechar</button><button class='btn acao'>Baixar em Excel</button></div></form></dialog>""")
+
+
+def _nome_do_dia(data):
+    dias = (datetime.now().date() - data).days
+    return {0: "Hoje", 1: "Ontem"}.get(dias) or f"{DIAS[data.weekday()]}, {data.day} de {MESES[data.month - 1]}" + (f" de {data.year}" if data.year != datetime.now().year else "")
+
+
 def pagina_fechados(todos):
     fechados = _so_fechados(todos)
-    lista = f"<section class='linhas'>{''.join(map(_item_fechado, fechados))}</section>" if fechados else "<p>Nenhum chamado fechado ainda. Eles vêm para cá quando você clica em Fechar chamado.</p>"
-    totais = "".join(f"<div class='total'>{nome}<b>{n}</b></div>" for nome, n in [
-        ("Fechados", len(fechados)), ("Fechados no prazo", sum(prazos.situacao(c) == "no prazo" for c in fechados)), *((f"Prioridade {n.lower()}", sum(c["prioridade"] == k for c in fechados)) for k, n in NOMES_PRIORIDADE.items())])
+    botao, janela = _exportar(todos)
+    if not fechados:
+        lado = f"<aside class='lado'><div><h2>Chamados por categoria</h2>{_barras(Counter(c['categoria'] for c in todos).most_common())}</div></aside>" if todos else ""
+        corpo = f"""<main class='tela{' com-lado resultado' if lado else ''}'><div class='trabalho'><div class='topo'><h1>Chamados fechados</h1>{botao}</div><p>Nenhum chamado fechado ainda. Eles vêm para cá quando você clica em Fechar chamado.</p></div>{lado}</main>{janela}"""
+        return _moldura(corpo, "/tela/fechados", [SCRIPT_BUSCA, SCRIPT_GRAFICOS])
+    grupos = {}
+    for c in fechados:
+        grupos.setdefault(datetime.fromisoformat(c["fechado_em"]).date(), []).append(c)
+    lista = "".join(f"<section class='dia-fechado'><h2>{_nome_do_dia(dia)} <span>{len(cs)}</span></h2><div>{''.join(map(_item_fechado, cs))}</div></section>" for dia, cs in grupos.items())
+    com_prazo = [c for c in fechados if prazos.situacao(c)]
+    no_prazo = sum(prazos.situacao(c) == "no prazo" for c in com_prazo)
     notas = [c["nota"] for c in fechados if c["nota"]]
-    if notas:
-        totais += f"<div class='total'>Nota média<b>{sum(notas) / len(notas):.1f}</b></div>".replace(".", ",")
-    por_categoria = Counter(c["categoria"] for c in todos).most_common()
-    totais += ("<h2 style='padding:28px 0 12px'>Chamados por categoria</h2>" + "".join(f"<div class='total'>{_e(nome)}<b>{n}</b></div>" for nome, n in por_categoria)) if por_categoria else ""
-    meses = "".join(f"<option value='{m}'>{planilha.nome_do_mes(m)}</option>" for m in planilha.meses(todos))
-    excel = f"""<form class='excel' action='/tela/relatorio.xlsx' data-baixa><label>Relatório em Excel<select class='campo' name='mes'>{meses}<option value=''>Todo o período</option></select></label>
-<button class='btn'>Baixar em Excel</button></form>""" if meses else ""
-    corpo = f"""<main class='tela com-lado'><div class='trabalho' style='gap:20px'><h1>Chamados fechados</h1>{lista}<p class='nada suave' hidden>Nenhum fechado com esse texto. Aperte Enter para procurar em tudo.</p></div>
-<aside class='lado'><div class='relogio'>Tempo médio até resolver<b>{_tempo(relatorio.gerar(todos)['tempo_medio_resolucao_min'])}</b></div>{totais}{excel}</aside></main>"""
-    return _moldura(corpo, "/tela/fechados", [SCRIPT_BUSCA])
+    nota = (f"<div class='relogio'>Nota média<b>{sum(notas) / len(notas):.1f}</b></div>".replace(".", ",") + f"<span class='suave'>de {_quantos(len(notas), 'avaliação', 'avaliações')}</span>") if notas else ""
+    corpo = f"""<main class='tela com-lado resultado'><div class='trabalho'><div class='topo'><div><h1>Chamados fechados</h1><p class='suave'>{_quantos(len(fechados), 'chamado', 'chamados')} desde o começo</p></div>{botao}</div>
+{_por_dia(fechados)}{lista}<p class='nada suave' hidden>Nenhum fechado com esse texto. Aperte Enter para procurar em tudo.</p></div>
+<aside class='lado'><div><div class='relogio'>Tempo médio até resolver<b>{_tempo(relatorio.gerar(todos)['tempo_medio_resolucao_min'])}</b></div></div>
+{_anel(no_prazo, len(com_prazo), 'Fechados no prazo', f'{no_prazo} de {len(com_prazo)}')}{f"<div>{nota}</div>" if nota else ""}
+<div><h2>Chamados por categoria</h2>{_barras(Counter(c['categoria'] for c in todos).most_common())}</div>
+<div><h2>Fechados por prioridade</h2>{_barras([(n, sum(c['prioridade'] == k for c in fechados)) for k, n in NOMES_PRIORIDADE.items()])}</div></aside></main>{janela}"""
+    return _moldura(corpo, "/tela/fechados", [SCRIPT_BUSCA, SCRIPT_GRAFICOS])
 
 
 def _linha_maquina(m, desta):
@@ -491,17 +549,25 @@ def _linha_maquina(m, desta):
         situacao, botao = "ok", f"<a class='btn' href='/?maquina={quote(m['identidade'])}'>Abrir chamado</a>"
         if itens:  # o chamado já fechou, mas a máquina ainda não foi lida de novo
             problemas += "<small>Chamado já fechado. Some na próxima leitura, se foi resolvido</small>"
+    cheio = next((re.search(r"([\d.,]+)\s?%", p["texto"]) for p in m["problemas"] if p["codigo"] == "disco"), None)
+    if cheio:
+        problemas += f"<div class='medida cheia'><i style='width:{min(100.0, float(cheio[1].replace(',', '.'))):.0f}%'></i></div>"
     tipo = _e(m["tipo"]) + (", este computador" if m is desta else "")
-    return (f"<tr class='achavel' data-situacao='{situacao}'><td><strong>{_e(m['nome'] or m['modelo'])}</strong><small>{tipo}</small></td>"
-            f"<td>{_e(m['fabricante'])} {_e(m['modelo'])}<small>{_e(m['serie'] or 'Sem nº de série')}</small></td><td>{_e(m['responsavel'] or '-')}<small>{_e(m['setor'])}</small></td>"
-            f"<td>{problemas}</td><td class='fixo'>{botao}</td></tr>")
+    return situacao, (f"<article class='aparelho achavel' data-situacao='{situacao}'><div><h3>{_e(m['nome'] or m['modelo'])}</h3><small>{tipo}</small></div>"
+                      f"<div>{_e(m['fabricante'])} {_e(m['modelo'])}<small>{_e(m['serie'] or 'Sem nº de série')}</small></div><div>{_e(m['responsavel'] or '-')}<small>{_e(m['setor'])}</small></div>"
+                      f"<div class='tem'>{problemas}</div><div class='fazer'>{botao}</div></article>")
 
 
-def _tabela_maquinas(maquinas):
-    fila, desta = _na_fila(maquinas), _desta_maquina(maquinas)
-    ordem = sorted(maquinas, key=lambda m: (m not in fila, not m["chamado_pendente"]))
-    return ("<div class='rolagem'><table><thead><tr><th>Máquina</th><th>Modelo e nº de série</th><th>Responsável</th><th>Problemas</th><th></th></tr></thead>"
-            f"<tbody>{''.join(_linha_maquina(m, desta) for m in ordem)}</tbody></table></div>")
+GRUPOS = (("fila", "Na fila, sem chamado"), ("chamado", "Com chamado aberto"), ("ok", "Sem pendência"))
+
+
+def _lista_maquinas(maquinas):
+    """Separadas pelo que falta fazer em cada uma."""
+    desta, linhas = _desta_maquina(maquinas), {}
+    for m in maquinas:
+        situacao, linha = _linha_maquina(m, desta)
+        linhas.setdefault(situacao, []).append(linha)
+    return "".join(f"<section class='grupo'><h2>{nome} <span>{len(linhas[s])}</span></h2>{''.join(linhas[s])}</section>" for s, nome in GRUPOS if s in linhas)
 
 
 def pagina_maquinas(maquinas):
@@ -513,7 +579,7 @@ target='_blank' rel='noopener'>Baixar o inventário</a></div></div></main>""", "
     filtros = "".join(f"<button class='filtro' data-situacao='{s}' aria-pressed='{str(not s).lower()}'>{nome} {n}</button>" for s, nome, n in (
         ("", "Todas", len(maquinas)), ("fila", "Na fila", len(fila)), ("chamado", "Com chamado aberto", len(chamado)), ("ok", "Sem pendência", len(maquinas) - len(fila) - len(chamado))))
     corpo = f"""<main class='tela'><div class='trabalho' style='gap:20px'><div class='topo'><div><h1>Máquinas</h1><p class='suave'>Vêm do Inventário de Máquinas, com os problemas que ele encontrou em cada uma</p></div>
-<div class='filtros'>{filtros}</div></div>{_tabela_maquinas(maquinas)}<p class='nada suave' hidden>Nenhuma máquina aqui. Troque o filtro, ou aperte Enter para procurar em tudo.</p></div></main>"""
+<div class='filtros'>{filtros}</div></div>{_lista_maquinas(maquinas)}<p class='nada suave' hidden>Nenhuma máquina aqui. Troque o filtro, ou aperte Enter para procurar em tudo.</p></div></main>"""
     return _moldura(corpo, "/tela/maquinas", [SCRIPT_BUSCA])
 
 
@@ -532,13 +598,13 @@ def pagina_busca(termo, todos, conhecidas):
                                        *da_maquina(por_codigo.get(c["maquina"]))[:7])]
     abertos = [c for c in achados if c["status"] != "fechado"]
     fechados, maquinas = _so_fechados(achados), [m for m in conhecidas if m["na_lista"] and tem(*da_maquina(m))]
-    partes = [f"<section class='linhas'><h2>Abertos e em atendimento</h2>{''.join(_item(c, por_codigo) for c in abertos)}</section>" if abertos else "",
-              f"<section class='linhas'><h2>Fechados</h2>{''.join(map(_item_fechado, fechados))}</section>" if fechados else "",
-              f"<section><h2 style='padding-bottom:12px'>Máquinas</h2>{_tabela_maquinas(maquinas)}</section>" if maquinas else ""]
+    partes = [f"<section class='achou'><h2>Abertos e em atendimento <span>{len(abertos)}</span></h2>{''.join(_item(c, por_codigo) for c in abertos)}</section>" if abertos else "",
+              f"<section class='achou'><h2>Fechados <span>{len(fechados)}</span></h2>{''.join(map(_item_fechado, fechados))}</section>" if fechados else "",
+              f"<section class='achou'><h2>Máquinas <span>{len(maquinas)}</span></h2>{''.join(_linha_maquina(m, _desta_maquina(maquinas))[1] for m in maquinas)}</section>" if maquinas else ""]
     total = len(achados) + len(maquinas)
     resumo = _quantos(total, "resultado", "resultados") + f" para “{termo}”" if total else f"Nada encontrado para “{termo}”. Tente o nome da pessoa, da máquina ou o número do chamado." if palavras else "Digite algo no campo de busca."
-    corpo = f"<main class='tela'><div class='trabalho'><div><h1>Busca</h1><p class='suave'>{_e(resumo)}</p></div>{''.join(partes)}</div></main>"
-    return _moldura(corpo, "/tela/busca", busca=termo)
+    corpo = f"<main class='tela'><div class='trabalho'><div data-termo='{_e(termo)}'><h1>Busca</h1><p class='suave'>{_e(resumo)}</p></div>{''.join(partes)}</div></main>"
+    return _moldura(corpo, "/tela/busca", [SCRIPT_MARCAR], busca=termo)
 
 
 # ---------- telas Ajustes e instalação ----------
@@ -584,9 +650,17 @@ def pagina_ajustes(tem_chamados, aviso="", antes="", tudo=True):
 dias sem o inventário rodar nela</div><p class='recado' id='r-dias' role='status'></p></div></section>{copia}{trazer}
 <section><h2>Sobre</h2><div><p>Versão {__version__}, {'instalado neste computador' if instalado else 'aberto sem instalar'}. O sistema abre neste computador em {_e(programa.endereco)}</p>
 <div class='botoes'><button class='btn' id='abrir-pasta'>Abrir a pasta dos dados</button><a class='btn' href='/docs' target='_blank'>Documentação da API</a></div><p class='recado' id='r-sobre' role='status'></p></div></section>"""
-    corpo = f"""<main class='tela'><div class='trabalho' style='gap:20px'><h1>Ajustes</h1>{aviso}<div class='ajustes'>{antes}
-{aparencia}{resto}</div></div></main>"""
-    return _moldura(corpo, "/tela/ajustes", [SCRIPT_AJUSTES])
+    secoes, indice = antes + aparencia + resto, []
+
+    def com_endereco(achado):
+        nome = achado[2]
+        endereco = achado[1] or re.sub(r"[^a-z0-9]+", "-", solucoes.simples(nome)).strip("-")
+        indice.append((endereco, nome))
+        return f"<section id='{endereco}'><h2>{nome}</h2>"
+    secoes = re.sub(r"<section(?: id='([a-z-]+)')?><h2>([^<]+)</h2>", com_endereco, secoes)
+    menu = "".join(f"<a href='#{endereco}'>{nome}</a>" for endereco, nome in indice)
+    corpo = f"""<main class='tela com-indice'><nav class='indice' aria-label='Partes dos ajustes'><h1>Ajustes</h1>{menu}</nav><div class='trabalho'><div class='ajustes'>{secoes}</div></div></main><div class='avisos'>{aviso}</div>"""
+    return _moldura(corpo, "/tela/ajustes", [SCRIPT_AJUSTES, SCRIPT_INDICE])
 
 
 def pagina_instalacao(ja_instalado):

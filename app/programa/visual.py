@@ -187,6 +187,58 @@ SCRIPT_BUSCA = """
 })();
 """
 
+# Dica das colunas e exportação em Excel, com o andamento de verdade.
+SCRIPT_GRAFICOS = """
+(function () {
+  var colunas = document.querySelector('.colunas'); if (colunas) {
+    var dica = document.createElement('div'); dica.className = 'dica'; dica.hidden = true; colunas.appendChild(dica);
+    var mostrar = function (ev) { var c = ev.target.closest('.coluna'); dica.hidden = !c; if (!c) return; dica.textContent = c.dataset.dica; var x = c.offsetLeft + c.offsetWidth / 2, m = dica.offsetWidth / 2; dica.style.left = Math.max(0, Math.min(colunas.offsetWidth - 2 * m, x - m)) + 'px'; };
+    colunas.addEventListener('pointermove', mostrar); colunas.addEventListener('focusin', mostrar); ['pointerleave', 'focusout'].forEach(function (n) { colunas.addEventListener(n, function () { dica.hidden = true; }); });
+  }
+  document.querySelectorAll('[data-abrir]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById(b.dataset.abrir).showModal(); }); });
+  var f = document.querySelector('form[data-baixa]'); if (!f) return;
+  f.addEventListener('submit', function (ev) {
+    ev.preventDefault(); var caixa = f.querySelector('.andamento'), barra = caixa.querySelector('i'), texto = caixa.querySelector('p'), botao = f.querySelector('.acao'), nome = 'chamados.xlsx';
+    caixa.hidden = false; caixa.className = 'andamento'; barra.style.width = '8%'; texto.textContent = 'Juntando os chamados...'; botao.disabled = true;
+    fetch(f.getAttribute('action') + '?mes=' + encodeURIComponent(f.mes.value)).then(function (r) {
+      if (!r.ok) throw new Error(r.status === 401 ? 'entre de novo na sua conta' : 'o programa respondeu com erro'); nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [0, nome])[1];
+      var total = +r.headers.get('Content-Length') || 0, leitor = r.body.getReader(), partes = [], lido = 0; texto.textContent = 'Baixando...';
+      return (function ler() { return leitor.read().then(function (p) { if (p.done) return new Blob(partes); partes.push(p.value); lido += p.value.length; if (total) barra.style.width = Math.max(8, 100 * lido / total) + '%'; return ler(); }); })();
+    }).then(function (b) {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      barra.style.width = '100%'; caixa.classList.add('pronto'); texto.textContent = 'Pronto. ' + nome + ' está na pasta Downloads.';
+    }).catch(function (e) { caixa.classList.add('falhou'); texto.textContent = 'Não deu para exportar: ' + (e.message === 'Failed to fetch' ? 'o programa foi fechado' : e.message) + '.'; }).then(function () { botao.disabled = false; });
+  });
+})();
+"""
+
+# Ajustes: o índice acompanha a parte que está na tela.
+SCRIPT_INDICE = """
+(function () {
+  var links = [].slice.call(document.querySelectorAll('.indice a')); if (!links.length) return;
+  function marcar(id) { links.forEach(function (a) { if (a.hash === '#' + id) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }); }
+  var partes = links.map(function (a) { return document.getElementById(a.hash.slice(1)); }), clicado = 0;
+  function olhar() { if (Date.now() - clicado < 700) return; var atual = partes[0]; partes.forEach(function (p) { if (p.getBoundingClientRect().top < innerHeight * .35) atual = p; }); if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) atual = partes[partes.length - 1]; marcar(atual.id); }
+  links.forEach(function (a) { a.addEventListener('click', function () { clicado = Date.now(); marcar(a.hash.slice(1)); }); });
+  addEventListener('scroll', olhar, { passive: true }); if (location.hash && document.getElementById(location.hash.slice(1))) { clicado = Date.now(); marcar(location.hash.slice(1)); } else olhar();
+})();
+"""
+
+# Busca: pinta onde o termo aparece, sem ligar para acento.
+SCRIPT_MARCAR = """
+(function () {
+  var simples = function (t) { return t.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''); }, palavras = simples(document.querySelector('[data-termo]').dataset.termo).split(/\\s+/).filter(function (p) { return p.length > 1; });
+  if (!palavras.length) return; var andar = document.createTreeWalker(document.querySelector('.trabalho'), NodeFilter.SHOW_TEXT), nos = [];
+  while (andar.nextNode()) if (andar.currentNode.parentNode.closest('.achavel') && !andar.currentNode.parentNode.closest('button, .btn')) nos.push(andar.currentNode);
+  nos.forEach(function (no) {
+    var t = no.data, s = simples(t); if (s.length !== t.length) return; var onde = [];
+    palavras.forEach(function (p) { for (var i = s.indexOf(p); i >= 0; i = s.indexOf(p, i + p.length)) onde.push([i, i + p.length]); });
+    onde.sort(function (a, b) { return b[0] - a[0]; }); var limite = Infinity;
+    onde.forEach(function (o) { if (o[1] > limite) return; limite = o[0]; var resto = no.splitText(o[0]); resto.splitText(o[1] - o[0]); var m = document.createElement('mark'); resto.parentNode.replaceChild(m, resto); m.appendChild(resto); });
+  });
+})();
+"""
+
 SCRIPT_AJUSTES = """
 (function () {
   var el = function (i) { return document.getElementById(i); }, raiz = document.documentElement;
