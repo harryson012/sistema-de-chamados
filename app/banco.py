@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS chamados (
     categoria     TEXT,
     tarefa        INTEGER,
     nota          INTEGER,
-    avaliado_em   TEXT
+    avaliado_em   TEXT,
+    pausas        TEXT
 );
 CREATE TABLE IF NOT EXISTS tarefas (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,7 +84,7 @@ MAXIMO_ANEXO = 10_000_000  # bytes
 IMAGENS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
 # Colunas criadas depois da primeira versão: bancos antigos ganham sem perder os chamados.
 COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"), ("chamados", "pedido", "TEXT"), ("chamados", "reaberto_em", "TEXT"),
-                 ("chamados", "categoria", "TEXT"), ("chamados", "tarefa", "INTEGER"), ("chamados", "nota", "INTEGER"), ("chamados", "avaliado_em", "TEXT"),
+                 ("chamados", "categoria", "TEXT"), ("chamados", "tarefa", "INTEGER"), ("chamados", "nota", "INTEGER"), ("chamados", "avaliado_em", "TEXT"), ("chamados", "pausas", "TEXT"),
                  ("maquinas", "automatica", "INTEGER NOT NULL DEFAULT 0"), ("maquinas", "na_lista", "INTEGER NOT NULL DEFAULT 1"))
 
 
@@ -124,12 +125,13 @@ def copiar(origem, conexao):
     preparar(conexao)
 
 
-def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=(), pedido=None, categoria=None, tarefa=None):
+def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=(), pedido=None, categoria=None, tarefa=None, tecnico=None):
+    """Com 'tecnico', o chamado já nasce separado para essa pessoa, que ainda não começou a atender."""
     cursor = conexao.execute(
-        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas, pedido, categoria, tarefa) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas, pedido, categoria, tarefa, tecnico) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (titulo, descricao, solicitante, prioridade, agora(), maquina or None, json.dumps(list(problemas)) if problemas else None, pedido,
-         categorias.valida(categoria, titulo, descricao, problemas), tarefa),
+         categorias.valida(categoria, titulo, descricao, problemas), tarefa, tecnico or None),
     )
     conexao.commit()
     return buscar(conexao, cursor.lastrowid)
@@ -141,7 +143,7 @@ def buscar(conexao, chamado_id):
 
 
 def _chamado(linha):
-    return dict(linha, problemas=json.loads(linha["problemas"] or "[]"))
+    return dict(linha, problemas=json.loads(linha["problemas"] or "[]"), pausas=json.loads(linha["pausas"] or "[]"))
 
 
 def listar(conexao, status=None):
@@ -163,7 +165,44 @@ def atender(conexao, chamado_id, tecnico):
     return buscar(conexao, chamado_id)
 
 
+def _gravar_pausas(conexao, chamado_id, pausas):
+    conexao.execute("UPDATE chamados SET pausas = ? WHERE id = ?", (json.dumps(pausas, ensure_ascii=False), chamado_id))
+
+
+def pausar(conexao, chamado_id, motivo, autor, previsao=""):
+    """O prazo para de correr. Quem pausa um chamado que ninguém atendia passa a cuidar dele."""
+    c = buscar(conexao, chamado_id)
+    if c["status"] == "aberto":
+        conexao.execute("UPDATE chamados SET status = 'em_atendimento', tecnico = COALESCE(tecnico, ?), atendido_em = ? WHERE id = ?", (autor, agora(), chamado_id))
+    _gravar_pausas(conexao, chamado_id, c["pausas"] + [{"de": agora(), "ate": "", "motivo": motivo, "previsao": previsao}])
+    anotar(conexao, chamado_id, autor, f"Prazo parado, aguardando: {motivo}" + (f". Previsto para {'/'.join(reversed(previsao.split('-')))}" if previsao else ""))
+    return buscar(conexao, chamado_id)
+
+
+def _encerrar_pausa(conexao, c):
+    if c["pausas"] and not c["pausas"][-1]["ate"]:
+        c["pausas"][-1]["ate"] = agora()
+        _gravar_pausas(conexao, c["id"], c["pausas"])
+        return True
+    return False
+
+
+def retomar(conexao, chamado_id, autor):
+    if _encerrar_pausa(conexao, buscar(conexao, chamado_id)):
+        anotar(conexao, chamado_id, autor, "O prazo voltou a contar")
+    return buscar(conexao, chamado_id)
+
+
+def passar(conexao, chamado_id, tecnico, autor, recado=""):
+    """Muda o responsável. Um chamado que ninguém começou continua esperando atendimento, agora separado para ele."""
+    antes = buscar(conexao, chamado_id)["tecnico"]
+    conexao.execute("UPDATE chamados SET tecnico = ? WHERE id = ?", (tecnico or None, chamado_id))
+    anotar(conexao, chamado_id, autor, (f"Passado de {antes} para {tecnico}" if antes and tecnico else f"Passado para {tecnico}" if tecnico else f"{antes} deixou de ser responsável") + (f". {recado}" if recado else ""))
+    return buscar(conexao, chamado_id)
+
+
 def fechar(conexao, chamado_id, solucao):
+    _encerrar_pausa(conexao, buscar(conexao, chamado_id))
     conexao.execute(
         "UPDATE chamados SET status = 'fechado', solucao = ?, fechado_em = ? WHERE id = ?",
         (solucao, agora(), chamado_id),

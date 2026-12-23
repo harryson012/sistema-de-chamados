@@ -162,6 +162,9 @@ SCRIPT_FORMULARIO = """
 # Ctrl+V na anotação usa o print que está na área de transferência.
 SCRIPT_ANOTAR = """
 (function () {
+  var mais = document.getElementById('mais-peca'); if (mais) mais.addEventListener('click', function () {
+    var linha = mais.previousElementSibling.cloneNode(true); linha.querySelector('select').value = ''; linha.querySelector('input').value = 1; mais.before(linha); linha.querySelector('select').focus();
+  });
   var campo = document.getElementById('imagem'), aviso = document.getElementById('colar'); if (!campo) return;
   document.addEventListener('paste', function (e) {
     var f = [].filter.call(e.clipboardData.files, function (f) { return /^image\\//.test(f.type); })[0]; if (!f) return;
@@ -173,10 +176,10 @@ SCRIPT_ANOTAR = """
 # O campo do topo filtra a lista da tela enquanto a pessoa digita. Enter procura em tudo.
 SCRIPT_BUSCA = """
 (function () {
-  var busca = document.querySelector('.busca'), filtros = [].slice.call(document.querySelectorAll('.filtro')), nada = document.querySelector('.nada');
+  var busca = document.querySelector('.busca'), filtros = [].slice.call(document.querySelectorAll('button.filtro')), nada = document.querySelector('.nada');
   function simples(t) { return t.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''); }
   function filtrar() {
-    var termo = simples(busca.value), f = document.querySelector('.filtro[aria-pressed=true]'), qual = f ? f.dataset.situacao : '', visiveis = 0;
+    var termo = simples(busca.value), f = document.querySelector('button.filtro[aria-pressed=true]'), qual = f ? f.dataset.situacao : '', visiveis = 0;
     document.querySelectorAll('.achavel').forEach(function (l) {
       l.hidden = simples(l.textContent).indexOf(termo) < 0 || !!qual && l.dataset.situacao !== qual; if (!l.hidden) visiveis++;
     });
@@ -197,11 +200,13 @@ SCRIPT_GRAFICOS = """
   }
   document.querySelectorAll('[data-abrir]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById(b.dataset.abrir).showModal(); }); });
   var f = document.querySelector('form[data-baixa]'); if (!f) return;
+  var opcoes = f.querySelectorAll('[name=formato]'), escolhido = function () { return f.querySelector('[name=formato]:checked').value; };
+  opcoes.forEach(function (o) { o.addEventListener('change', function () { var tudo = f.mes.querySelector('option[value=""]'); tudo.disabled = !/xlsx$/.test(escolhido()); if (tudo.disabled && !f.mes.value) f.mes.selectedIndex = 0; }); });
   f.addEventListener('submit', function (ev) {
     ev.preventDefault(); var caixa = f.querySelector('.andamento'), barra = caixa.querySelector('i'), texto = caixa.querySelector('p'), botao = f.querySelector('.acao'), nome = 'chamados.xlsx';
-    caixa.hidden = false; caixa.className = 'andamento'; barra.style.width = '8%'; texto.textContent = 'Juntando os chamados...'; botao.disabled = true;
-    fetch(f.getAttribute('action') + '?mes=' + encodeURIComponent(f.mes.value)).then(function (r) {
-      if (!r.ok) throw new Error(r.status === 401 ? 'entre de novo na sua conta' : 'o programa respondeu com erro'); nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [0, nome])[1];
+    caixa.hidden = false; caixa.className = 'andamento'; barra.style.width = '8%'; texto.textContent = /pdf$/.test(escolhido()) ? 'Montando a página, leva alguns segundos...' : 'Juntando os chamados...'; botao.disabled = true;
+    fetch(escolhido() + '?mes=' + encodeURIComponent(f.mes.value)).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(r.status === 401 ? 'entre de novo na sua conta' : j.detail || 'o programa respondeu com erro'); }); nome = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [0, nome])[1];
       var total = +r.headers.get('Content-Length') || 0, leitor = r.body.getReader(), partes = [], lido = 0; texto.textContent = 'Baixando...';
       return (function ler() { return leitor.read().then(function (p) { if (p.done) return new Blob(partes); partes.push(p.value); lido += p.value.length; if (total) barra.style.width = Math.max(8, 100 * lido / total) + '%'; return ler(); }); })();
     }).then(function (b) {
@@ -258,6 +263,8 @@ SCRIPT_AJUSTES = """
     var h = document.querySelectorAll('.hora'), d = {}; if (!h[0].value || !h[1].value || h[0].value >= h[1].value) { el('r-prazo').textContent = 'O fim precisa ser depois do começo.'; return; }
     h.forEach(function (o) { d[o.dataset.chave] = o.value; }); salvar(d, 'r-prazo');
   }); });
+  el('feriados').addEventListener('change', function () { salvar({ feriados: this.checked ? 'sim' : 'nao' }, 'r-prazo'); });
+  el('feriados-proprios').addEventListener('change', function () { salvar({ feriados_proprios: this.value }, 'r-prazo'); });
   el('categorias').addEventListener('change', function () { salvar({ categorias: this.value }, 'r-categorias'); });
   el('rede').addEventListener('change', function () {
     var c = this; el('r-rede').textContent = 'Salvando...';

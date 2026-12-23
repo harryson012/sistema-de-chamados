@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import banco, maquinas, problemas
+from . import banco, maquinas, prazos, problemas
 
 PASTA = "pedidos"
 NOME = re.compile(r"^[0-9a-f]{32}\.json$")
@@ -163,7 +163,7 @@ def contar_por_maquina(conexao, hoje=None):
 
 
 def _resposta(c):
-    return {"chamado": c["id"], "situacao": c["status"], "tecnico": c["tecnico"] or "", "solucao": c["solucao"] or "", "avaliado": c["avaliado_em"] or "",
+    return {"chamado": c["id"], "situacao": c["status"], "tecnico": c["tecnico"] or "", "solucao": c["solucao"] or "", "avaliado": c["avaliado_em"] or "", "aguardando": (prazos.pausa(c) or {}).get("motivo", ""),
             "atualizado": c["fechado_em"] or c["atendido_em"] or c["aberto_em"], "atendido_por": socket.gethostname()}
 
 

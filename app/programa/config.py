@@ -12,7 +12,8 @@ MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
           "tecnico": "", "avisar": "sim", "pasta_copia": "",
           "prazo_alta": "4", "prazo_media": "10", "prazo_baixa": "30",  # horas até resolver; 0 é sem prazo
-          "expediente": "sim", "expediente_inicio": "08:00", "expediente_fim": "18:00", "categorias": "", "rede": ""}
+          "expediente": "sim", "expediente_inicio": "08:00", "expediente_fim": "18:00", "categorias": "", "rede": "",
+          "feriados": "sim", "feriados_proprios": ""}
 
 
 def pasta_dados():

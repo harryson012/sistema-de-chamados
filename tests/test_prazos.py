@@ -19,7 +19,7 @@ def test_fim_de_semana_nao_conta():
     assert prazos.somar(sexta, 4) == datetime(2026, 12, 18, 20, 0)
     assert prazos.somar(sexta, 24) == datetime(2026, 12, 21, 16, 0)
     assert prazos.somar(datetime(2026, 12, 19, 10, 0), 4) == datetime(2026, 12, 21, 4, 0)
-    assert prazos.somar(sexta, 24 * 7) == datetime(2026, 12, 29, 16, 0)
+    assert prazos.somar(sexta, 24 * 7) == datetime(2026, 12, 30, 16, 0)  # o Natal também não conta
 
 
 def test_so_conta_o_horario_de_trabalho():

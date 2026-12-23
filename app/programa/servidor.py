@@ -14,15 +14,16 @@ import time
 import traceback
 import urllib.request
 from contextlib import closing
+from datetime import date
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import anyio.to_thread
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from .. import __version__, banco, contas, copias, maquinas, pedidos, prazos, problemas, tarefas
+from .. import __version__, banco, contas, copias, estoque, feriados, maquinas, pedidos, prazos, problemas, tarefas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
 from .fonte import WOFF2
@@ -102,6 +103,11 @@ class Porteiro:
             conhecido = config.carregar()["rede"] == "sim" and (nome in _nomes_daqui() or _e_ip(nome))
         if not conhecido or (origem is not None and urlsplit(origem).netloc.lower() != destino.lower() and metodo not in ("GET", "HEAD")):
             return await recusar("Este sistema só atende o próprio computador")
+        if not local and scope.get("scheme") != "https":  # senha e cookie nunca passam abertos pela rede
+            if metodo == "GET" and programa.porta_segura:
+                consulta = "?" + scope["query_string"].decode("latin-1") if scope["query_string"] else ""
+                return await RedirectResponse(f"https://{nome}:{programa.porta_segura}{quote(caminho)}{consulta}", 307)(scope, receive, send)
+            return await recusar(f"Use o endereço seguro: https://{nome}:{programa.porta_segura}/" if programa.porta_segura else "O acesso seguro pela rede não está funcionando neste computador")
         if not local and caminho.startswith("/programa/") and caminho not in PUBLICOS:
             return await recusar("Isso só pode ser feito no computador onde o sistema está")
 
@@ -134,6 +140,7 @@ class Programa:
         self.trava = threading.Lock()
         self.janelas = 0
         self.avisar_ao_fechar = False  # ligado quando a janela abre, para avisar uma vez a cada vez que ela fecha
+        self.porta_segura, self.erro_rede = 0, ""  # acesso dos outros técnicos, com HTTPS
         self.mudancas = 0  # a janela aberta se atualiza quando este número anda
         self.erro_copia = ""
         self.ocupado_com_tarefas = threading.Lock()
@@ -222,6 +229,8 @@ class Programa:
             for titulo, texto in avisos[:3]:
                 self.bandeja.avisar(titulo, texto)
                 self.fim.wait(7)  # o Windows mostra um aviso por vez
+            if len(avisos) > 3:
+                self.bandeja.avisar(f"E mais {len(avisos) - 3} avisos", "Abra o Sistema de Chamados para ver tudo.")
 
     def _novidades_da_equipe(self, con):
         limite = int(config.carregar()["dias_sem_contato"])
@@ -232,6 +241,7 @@ class Programa:
         avisos += pedidos.avaliacoes(con)
         pedidos.responder(con)
         pedidos.contar_por_maquina(con)
+        estoque.atualizar()
         fila = problemas.na_fila(banco.listar_maquinas(con), limite)
         agora = {f"{m['identidade']}|{p['codigo']}": (m, p) for m, novos in fila for p in novos}
         arquivo = config.pasta_dados() / "avisados.json"
@@ -264,6 +274,14 @@ class Programa:
                 fim = prazos.vence(c, ajustes)
                 titulo = "Chamado atrasado" if como == "atrasado" else f"Chamado vence às {fim:%H:%M}"
                 avisos[f"{c['id']}|{como}|{fim:%Y-%m-%dT%H:%M}"] = (titulo, f"{c['titulo']}\nChamado {c['id']}, {c['solicitante']}")
+            pausa = prazos.pausa(c)
+            if pausa and pausa["previsao"] and pausa["previsao"] <= date.today().isoformat():
+                avisos[f"{c['id']}|previsao|{pausa['previsao']}"] = ("Chegou o dia previsto", f"{pausa['motivo']}\nChamado {c['id']}: {c['titulo']}")
+        for p in estoque.baixo():
+            avisos[f"peca|{p['id']}|baixo"] = ("Estoque baixo", f"{p['nome']}: {p['quantidade']} no estoque, o mínimo é {p['minimo']}")
+        for compra in maquinas.compras():
+            if compra.tipo == "licenca":
+                avisos[f"compra|{compra.codigo}"] = ("Licença precisa de atenção", compra.texto)
         return {"marcas": sorted(avisos), "avisos": avisos}
 
     def copiar_agora(self, dados):
@@ -317,8 +335,10 @@ class Programa:
     def mudar_config(self, dados):
         podem = ("cor", "modo")
         if contas.atual()["papel"] == contas.ADMIN:
-            podem += ("relogio", "atualizar_sozinho", "dias_sem_contato", "avisar", "prazo_alta", "prazo_media", "prazo_baixa", "expediente", "expediente_inicio", "expediente_fim", "categorias")
-        aceitos = {k: str(v)[:2000] for k, v in dados.items() if k in podem}
+            podem += ("relogio", "atualizar_sozinho", "dias_sem_contato", "avisar", "prazo_alta", "prazo_media", "prazo_baixa", "expediente", "expediente_inicio", "expediente_fim", "categorias", "feriados", "feriados_proprios")
+        aceitos = {k: str(v)[:3000] for k, v in dados.items() if k in podem}
+        if "feriados_proprios" in aceitos:
+            feriados.conferir(aceitos["feriados_proprios"])
         novo = config.salvar(**aceitos)
         if "relogio" in aceitos and instalar.no_exe():
             self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()

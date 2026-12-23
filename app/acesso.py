@@ -5,11 +5,11 @@ from datetime import date
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from . import banco, categorias, contas, tarefas
 from .interface import LOGO, MESES, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _toco, pagina_ajustes
-from .programa import config
+from .programa import config, seguro
 from .programa.servidor import programa
 
 
@@ -85,11 +85,18 @@ def _secao_equipe(eu, lista):
 
 
 def _secao_rede(ajustes):
-    porta = programa.endereco.rstrip("/").rsplit(":", 1)[-1]
-    ligado = ajustes["rede"] == "sim"
-    onde = f"<p>Endereço para os outros técnicos: <b>http://{_e(socket.gethostname())}:{porta}/</b></p>" if ligado else ""
+    ligado, onde = ajustes["rede"] == "sim", ""
+    if ligado and programa.porta_segura:
+        codigo = seguro.impressao()
+        onde = f"""<p>Endereço para os outros técnicos: <b>https://{_e(socket.gethostname())}:{programa.porta_segura}/</b></p>
+<p>As senhas passam embaralhadas. Na primeira vez, o navegador diz que não conhece este certificado, porque ele foi criado aqui. Para o aviso sumir, instale o arquivo abaixo em cada computador:
+abra, clique em Instalar Certificado, Usuário Atual, e escolha a pasta Autoridades de Certificação Raiz Confiáveis.</p>
+<div class='botoes'><a class='btn' href='/tela/certificado.cer' download>Baixar o certificado</a></div>
+<p class='suave'>Leve o arquivo por um caminho de confiança, como a pasta da equipe. Código dele (SHA-256), para conferir: <span class='impressao'>{codigo}</span></p>"""
+    elif ligado:
+        onde = f"<p class='alta'>{f'O acesso pela rede não abriu: {_e(programa.erro_rede)}.' if programa.erro_rede else 'O endereço aparece aqui quando o programa abrir de novo.'}</p>"
     return f"""<section><h2>Outros técnicos na rede</h2><div><label class='marcar'><input type='checkbox' id='rede'{' checked' if ligado else ''}> Aceitar outros computadores da rede, com login</label>{onde}
-<p>Este computador guarda os chamados e precisa ficar ligado. Na primeira vez, o Windows pergunta se libera o acesso no firewall: escolha Permitir só em redes privadas. As senhas passam pela rede sem criptografia, então use apenas na rede interna da empresa.</p>
+<p>Este computador guarda os chamados e precisa ficar ligado. Na primeira vez, o Windows pergunta se libera o acesso no firewall: escolha Permitir só em redes privadas. É para a rede interna da empresa, não para a internet.</p>
 <p class='recado' id='r-rede' role='status'></p></div></section>"""
 
 
@@ -142,9 +149,9 @@ def criar_rotas(obter_conexao):
     def ajustes(recado="", erro=""):
         return RedirectResponse("/tela/ajustes?" + urlencode({"erro": erro} if erro else {"recado": recado}), status_code=303)
 
-    def com_sessao(resposta, con, conta, lembrar):
+    def com_sessao(resposta, con, conta, lembrar, pedido):
         codigo = contas.abrir_sessao(con, conta["id"], lembrar)
-        resposta.set_cookie(contas.COOKIE, codigo, max_age=contas.DIAS_LEMBRADO * 86400 if lembrar else None, httponly=True, samesite="lax", path="/")
+        resposta.set_cookie(contas.COOKIE, codigo, max_age=contas.DIAS_LEMBRADO * 86400 if lembrar else None, httponly=True, samesite="lax", path="/", secure=pedido.url.scheme == "https")
         return resposta
 
     def origem(pedido):
@@ -166,10 +173,10 @@ def criar_rotas(obter_conexao):
             conta = contas.conferir_acesso(con, usuario, senha, origem(pedido))
         except ValueError as erro:
             return HTMLResponse(pagina_entrar(ir, str(erro), usuario), 429 if isinstance(erro, contas.Bloqueado) else 401)
-        return com_sessao(RedirectResponse(_ir_para(ir), status_code=303), con, conta, lembrar == "sim")
+        return com_sessao(RedirectResponse(_ir_para(ir), status_code=303), con, conta, lembrar == "sim", pedido)
 
     @router.post("/criar-conta", response_class=HTMLResponse)
-    def primeira_conta(nome: str = Form(""), usuario: str = Form(""), senha: str = Form(""), repetir: str = Form(""), con=Depends(obter_conexao)):
+    def primeira_conta(pedido: Request, nome: str = Form(""), usuario: str = Form(""), senha: str = Form(""), repetir: str = Form(""), con=Depends(obter_conexao)):
         """Só a primeira, e só no próprio computador. As outras são criadas pelo administrador."""
         if not contas.e_local() or contas.tem_conta(con):
             raise HTTPException(403, "A conta do administrador já existe")
@@ -179,7 +186,7 @@ def criar_rotas(obter_conexao):
             conta, codigo = contas.criar(con, nome, usuario, senha, contas.ADMIN)
         except ValueError as erro:
             return HTMLResponse(pagina_primeira(str(erro), nome, usuario), 400)
-        return com_sessao(HTMLResponse(pagina_codigo(conta, codigo)), con, conta, True)
+        return com_sessao(HTMLResponse(pagina_codigo(conta, codigo)), con, conta, True, pedido)
 
     @router.get("/recuperar", response_class=HTMLResponse)
     def tela_recuperar():
@@ -191,7 +198,7 @@ def criar_rotas(obter_conexao):
             conta, novo = contas.recuperar(con, usuario, codigo, senha, origem(pedido))
         except ValueError as erro:
             return HTMLResponse(pagina_recuperar(str(erro), usuario), 429 if isinstance(erro, contas.Bloqueado) else 401)
-        return com_sessao(HTMLResponse(pagina_codigo(conta, novo)), con, conta, False)
+        return com_sessao(HTMLResponse(pagina_codigo(conta, novo)), con, conta, False, pedido)
 
     @router.post("/ui/conta/sair")
     def sair(pedido: Request, con=Depends(obter_conexao)):
@@ -249,6 +256,13 @@ def criar_rotas(obter_conexao):
             antes += _secao_rede(config.carregar())
         aviso = _aviso(_e(erro), True) if erro else _aviso(_e(recado)) if recado else ""
         return pagina_ajustes(bool(banco.listar(con)), aviso, antes, admin and contas.e_local())
+
+    @router.get("/tela/certificado.cer")
+    def certificado():
+        dados = seguro.para_instalar()
+        if not dados:
+            raise HTTPException(404, "Ligue o acesso pela rede primeiro")
+        return Response(dados, media_type="application/x-x509-ca-cert", headers={"Content-Disposition": 'attachment; filename="sistema-de-chamados.cer"'})
 
     @router.get("/tela/tarefas", response_class=HTMLResponse)
     def tela_tarefas(recado: str = "", erro: str = "", con=Depends(obter_conexao)):

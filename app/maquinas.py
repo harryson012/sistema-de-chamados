@@ -33,6 +33,22 @@ class LoteDeMaquinas(BaseModel):
     maquinas: list[Maquina] = Field(max_length=5000)
 
 
+class Compra(BaseModel):
+    """O que o Inventário acha que precisa ser comprado: licença que vence ou falta, computador para trocar."""
+    codigo: str = Field(max_length=120)
+    tipo: str = Field(max_length=40)
+    texto: str = Field(max_length=300)
+
+
+def compras():
+    """A lista que vai no mesmo arquivo das máquinas (Inventário 2.1.0 ou mais novo)."""
+    try:
+        lista = json.loads(caminho_do_inventario().read_text(encoding="utf-8")).get("compras") or []
+        return [Compra.model_validate(c) for c in lista[:200]]
+    except (OSError, ValueError, AttributeError, TypeError, ValidationError):
+        return []
+
+
 def caminho_do_inventario():
     if os.environ.get("INVENTARIO_DADOS"):
         return Path(os.environ["INVENTARIO_DADOS"]) / ARQUIVO

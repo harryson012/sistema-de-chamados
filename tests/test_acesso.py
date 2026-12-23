@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app import banco, categorias, contas, copias, pedidos, tarefas
 from app.main import app, conexao
 from app.programa import config
-from app.programa.servidor import Programa
+from app.programa.servidor import Programa, programa
 from tests.test_andamento import con, pedir  # noqa: F401
 from tests.test_api import abrir, cliente  # noqa: F401
 
@@ -137,16 +137,21 @@ def test_trocar_a_propria_senha(limpo):
     assert a.get("/").status_code == 200 and b.get("/").status_code == 303
 
 
-def test_acesso_pela_rede(limpo):
-    fora = "http://192.168.0.10:8000"
+def test_acesso_pela_rede(limpo, monkeypatch):
+    fora = "https://192.168.0.10:8443"
     assert limpo("192.168.0.20", fora).get("/entrar").status_code == 403  # desligado, ninguém de fora entra
     config.salvar(rede="sim")
+    aberto = limpo("192.168.0.20", "http://192.168.0.10:8000")
+    assert aberto.get("/entrar").status_code == 403  # sem a porta segura, nada passa aberto
+    monkeypatch.setattr(programa, "porta_segura", 8443)
+    assert aberto.get("/tela/busca?q=a b").headers["location"] == "https://192.168.0.10:8443/tela/busca?q=a%20b"
+    assert aberto.post("/entrar", data={"usuario": "harry", "senha": SENHA}).status_code == 403
     n = limpo("192.168.0.20", fora)
     assert n.get("/entrar").status_code == 403 and primeira(n).status_code == 403  # a primeira conta só nasce aqui
     primeira(limpo())
     assert n.get("/entrar").status_code == 200
     assert n.put("/maquinas", json={"maquinas": []}).status_code == 401 and n.post("/programa/sair").status_code == 403
-    n.post("/entrar", data={"usuario": "harry", "senha": SENHA})
+    assert "secure" in n.post("/entrar", data={"usuario": "harry", "senha": SENHA}).headers["set-cookie"].lower()
     assert n.get("/").status_code == 200 and n.post("/programa/config", json={"cor": "rosa"}).status_code == 403
     tela = n.get("/tela/ajustes").text
     assert "Contas da equipe" in tela and "Outros técnicos na rede" not in tela and "Cópia de segurança" not in tela
