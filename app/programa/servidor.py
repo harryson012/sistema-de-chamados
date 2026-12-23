@@ -1,8 +1,11 @@
 """Liga a tela ao programa do Windows: janela, ícone ao lado do relógio, instalação, atualização e ajustes."""
 
 import asyncio
+import base64
+import ipaddress
 import json
 import os
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -11,13 +14,15 @@ import time
 import traceback
 import urllib.request
 from contextlib import closing
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
+import anyio.to_thread
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from .. import __version__, banco, copias, maquinas, pedidos, prazos, problemas
+from .. import __version__, banco, contas, copias, maquinas, pedidos, prazos, problemas, tarefas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
 from .fonte import WOFF2
@@ -31,21 +36,91 @@ ENTRE_TAREFAS = 20  # segundos entre uma olhada nos pedidos e no inventário e o
 ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
 
 
-class SoDesteComputador:
-    """Recusa pedido que não veio deste computador ou que outro site mandou o navegador fazer."""
+PUBLICOS = {"/entrar", "/recuperar", "/criar-conta", "/programa/identidade", "/programa/fonte.woff2", "/programa/vivo"}
+# Pedidos dos programas deste computador, que não têm conta: o inventário manda as máquinas, e quem instala por cima fecha o programa aberto.
+SEM_CONTA_AQUI = {("PUT", "/maquinas"), ("POST", "/programa/sair")}
+SO_ADMIN = {"/programa/" + a for a in ("inicio", "instalar", "so-abrir", "copiar", "abrir-pasta", "trazer-banco", "rede", "sair")}
 
-    def __init__(self, app):
-        self.app = app
+
+def _nomes_daqui():
+    nome = socket.gethostname().lower()
+    return {*LOCAIS, nome, socket.getfqdn().lower()}
+
+
+def _e_ip(texto):
+    try:
+        ipaddress.ip_address(texto)
+        return True
+    except ValueError:
+        return False
+
+
+class Porteiro:
+    """Confere de onde veio cada pedido e quem está pedindo, antes de qualquer tela ou rota.
+
+    De fora deste computador, só com o acesso pela rede ligado, e nunca aos comandos do programa.
+    O nome no endereço também é conferido: um site malicioso não consegue se passar por este sistema.
+    """
+
+    def __init__(self, app, conexao):
+        self.app, self.conexao = app, conexao
+
+    def _quem(self, scope, cabecalhos):
+        con = scope["app"].dependency_overrides.get(self.conexao, self.conexao)()
+        cookie = SimpleCookie()
+        try:
+            cookie.load(cabecalhos.get("cookie", ""))
+        except CookieError:
+            pass
+        if contas.COOKIE in cookie:
+            conta = contas.da_sessao(con, cookie[contas.COOKIE].value)
+            if conta:
+                return conta
+        tipo, _, valor = cabecalhos.get("authorization", "").partition(" ")
+        if tipo.lower() == "basic":  # para programas que usam a API
+            try:
+                usuario, _, senha = base64.b64decode(valor).decode().partition(":")
+                return contas.conferir_acesso(con, usuario, senha, scope["client"][0] if scope.get("client") else "")
+            except ValueError:
+                pass
+        return None
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
-            cabecalhos = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
-            destino = cabecalhos.get("host", "")
-            origem = cabecalhos.get("origin")
-            de_fora = origem is not None and urlsplit(origem).netloc != destino
-            if destino.rsplit(":", 1)[0] not in LOCAIS or (de_fora and scope["method"] not in ("GET", "HEAD")):
-                return await JSONResponse({"detail": "Este sistema só atende o próprio computador"}, 403)(scope, receive, send)
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        cabecalhos = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        caminho, metodo = scope["path"], scope["method"]
+        destino, origem = cabecalhos.get("host", ""), cabecalhos.get("origin")
+        nome = destino.rsplit(":", 1)[0].lower()
+        local = (scope.get("client") or ("127.0.0.1",))[0] in ("127.0.0.1", "::1", "testclient")
+
+        async def recusar(motivo, codigo=403):
+            await JSONResponse({"detail": motivo}, codigo)(scope, receive, send)
+        if local:
+            conhecido = nome in _nomes_daqui()
+        else:
+            conhecido = config.carregar()["rede"] == "sim" and (nome in _nomes_daqui() or _e_ip(nome))
+        if not conhecido or (origem is not None and urlsplit(origem).netloc.lower() != destino.lower() and metodo not in ("GET", "HEAD")):
+            return await recusar("Este sistema só atende o próprio computador")
+        if not local and caminho.startswith("/programa/") and caminho not in PUBLICOS:
+            return await recusar("Isso só pode ser feito no computador onde o sistema está")
+
+        instalando = local and programa.perguntar_instalar and (caminho == "/" or caminho in ("/programa/instalar", "/programa/so-abrir"))
+        conta = await anyio.to_thread.run_sync(self._quem, scope, cabecalhos)
+        contas.pedido.set({"conta": conta, "local": local})
+        if not conta and not (instalando or caminho in PUBLICOS or (local and (metodo, caminho) in SEM_CONTA_AQUI)):
+            if metodo == "GET" and "text/html" in cabecalhos.get("accept", ""):
+                pedido = caminho + ("?" + scope["query_string"].decode("latin-1") if scope["query_string"] else "")
+                return await RedirectResponse("/entrar?" + urlencode({"ir": pedido}) if pedido != "/" else "/entrar", 303)(scope, receive, send)
+            return await recusar("Entre com a sua conta", 401)
+        if conta and conta["papel"] != contas.ADMIN and caminho in SO_ADMIN:
+            return await recusar("Só o administrador pode fazer isso")
+
+        async def enviar(mensagem):
+            if mensagem["type"] == "http.response.start" and metodo != "GET" and mensagem["status"] < 400 and not caminho.startswith("/programa/"):
+                programa.mudancas += 1  # as telas dos outros técnicos se atualizam
+            await send(mensagem)
+        await self.app(scope, receive, enviar)
 
 
 class Programa:
@@ -153,6 +228,8 @@ class Programa:
         mudou = maquinas.sincronizar(con)
         avisos = [("Pedido de ajuda urgente" if c["prioridade"] == "alta" else "Novo pedido de ajuda", f"{c['solicitante']}: {c['titulo']}")
                   for c in pedidos.receber(con, limite)]
+        avisos += [("Tarefa de hoje", c["titulo"]) for c in tarefas.abrir_as_de_hoje(con)]
+        avisos += pedidos.avaliacoes(con)
         pedidos.responder(con)
         fila = problemas.na_fila(banco.listar_maquinas(con), limite)
         agora = {f"{m['identidade']}|{p['codigo']}": (m, p) for m, novos in fila for p in novos}
@@ -237,11 +314,30 @@ class Programa:
     # ---------- ajustes e instalação ----------
 
     def mudar_config(self, dados):
-        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico", "avisar", "prazo_alta", "prazo_media", "prazo_baixa")}
+        podem = ("cor", "modo")
+        if contas.atual()["papel"] == contas.ADMIN:
+            podem += ("relogio", "atualizar_sozinho", "dias_sem_contato", "avisar", "prazo_alta", "prazo_media", "prazo_baixa", "expediente", "expediente_inicio", "expediente_fim", "categorias")
+        aceitos = {k: str(v)[:2000] for k, v in dados.items() if k in podem}
         novo = config.salvar(**aceitos)
         if "relogio" in aceitos and instalar.no_exe():
             self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()
         return novo
+
+    def mudar_rede(self, dados):
+        """O programa precisa abrir de novo para passar a escutar (ou parar de escutar) a rede."""
+        config.salvar(rede="sim" if dados.get("ligar") else "")
+        if instalar.no_exe():
+            threading.Thread(target=self._abrir_de_novo, daemon=True).start()
+        return {"reabre": instalar.no_exe()}
+
+    def _abrir_de_novo(self):
+        self.estado = {"fase": "pronto", "pct": 100, "mensagem": __version__}
+        com = [] if self.janelas else [instalar.SEGUNDO_PLANO]
+        time.sleep(1.5)
+        self.bandeja.esconder()
+        time.sleep(0.5)
+        atualizar.reabrir(veio_de="", argumentos=com)
+        os._exit(0)
 
     def mudar_inicio(self, dados):
         if not instalar.esta_instalado():
@@ -280,7 +376,7 @@ def criar_rotas(obter_conexao):
     rotas = APIRouter(prefix="/programa", include_in_schema=False)
     acoes = {"config": programa.mudar_config, "inicio": programa.mudar_inicio, "instalar": programa.instalar_programa,
              "so-abrir": programa.so_abrir, "sair": programa.sair, "versao": programa.versao, "atualizar": programa.atualizar,
-             "progresso": programa.progresso, "abrir-pasta": programa.abrir_pasta, "copiar": programa.copiar_agora}
+             "progresso": programa.progresso, "abrir-pasta": programa.abrir_pasta, "copiar": programa.copiar_agora, "rede": programa.mudar_rede}
 
     @rotas.get("/identidade")
     def identidade():
@@ -293,8 +389,11 @@ def criar_rotas(obter_conexao):
     @rotas.get("/vivo")
     async def vivo():
         """Conexão que fica aberta enquanto a janela existir. Quando ela cai, a janela fechou."""
+        aqui = contas.e_local()  # a tela de outro computador não conta como janela deste
+
         async def acompanhar():
-            programa.janela_abriu()
+            if aqui:
+                programa.janela_abriu()
             visto = programa.mudancas
             try:
                 while not programa.fim.is_set():
@@ -302,7 +401,8 @@ def criar_rotas(obter_conexao):
                     visto = programa.mudancas
                     await asyncio.sleep(1.5)
             finally:
-                programa.janela_fechou()
+                if aqui:
+                    programa.janela_fechou()
         return StreamingResponse(acompanhar(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @rotas.post("/trazer-banco")
@@ -313,7 +413,11 @@ def criar_rotas(obter_conexao):
         arquivo = Path(tempfile.mkdtemp(prefix="chamados-")) / "chamados.db"
         try:
             arquivo.write_bytes(await pedido.body())
-            banco.copiar(arquivo, con)
+            guardadas = contas.guardar(con)
+            try:
+                banco.copiar(arquivo, con)
+            finally:
+                contas.devolver(con, guardadas)
         except ValueError as erro:
             raise HTTPException(400, str(erro)) from erro
         finally:

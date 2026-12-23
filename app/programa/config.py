@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -10,7 +11,8 @@ CORES = {"padrao": "Azul", "petroleo": "Petróleo", "roxo": "Roxo", "verde": "Ve
 MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
           "tecnico": "", "avisar": "sim", "pasta_copia": "",
-          "prazo_alta": "4", "prazo_media": "24", "prazo_baixa": "72"}  # horas até resolver; 0 é sem prazo
+          "prazo_alta": "4", "prazo_media": "10", "prazo_baixa": "30",  # horas até resolver; 0 é sem prazo
+          "expediente": "sim", "expediente_inicio": "08:00", "expediente_fim": "18:00", "categorias": "", "rede": ""}
 
 
 def pasta_dados():
@@ -41,8 +43,33 @@ def ler_json(caminho):
         return {}
 
 
+def _hora(texto):
+    return bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", texto))
+
+
+_lido = {"marca": None, "config": None}
+
+
 def carregar():
-    salvo = ler_json(pasta_dados() / "config.json")
+    """As preferências. O arquivo só é lido de novo quando muda: as telas perguntam centenas de vezes."""
+    caminho = pasta_dados() / "config.json"
+    try:
+        estado = caminho.stat()
+        marca = (str(caminho), estado.st_mtime_ns, estado.st_size, estado.st_ino)
+    except OSError:
+        marca = (str(caminho), None)
+    if _lido["marca"] != marca:
+        _lido.update(marca=None, config=_ler(caminho))
+        _lido["marca"] = marca
+    return dict(_lido["config"])
+
+
+def _ler(caminho):
+    salvo = ler_json(caminho)
+    if "expediente" not in salvo:  # até a 1.8.0 a noite contava: 24 horas viram um dia de trabalho, e 72 viram três
+        for chave, antes in (("prazo_media", "24"), ("prazo_baixa", "72")):
+            if salvo.get(chave) == antes:
+                salvo.pop(chave)
     config = {k: salvo[k] if isinstance(salvo.get(k), str) else v for k, v in PADRAO.items()}
     if config["cor"] not in CORES:
         config["cor"] = "padrao"
@@ -54,6 +81,8 @@ def carregar():
     for chave in ("prazo_alta", "prazo_media", "prazo_baixa"):
         if not (config[chave].isdigit() and int(config[chave]) <= 999):
             config[chave] = PADRAO[chave]
+    if not (_hora(config["expediente_inicio"]) and _hora(config["expediente_fim"]) and config["expediente_inicio"] < config["expediente_fim"]):
+        config["expediente_inicio"], config["expediente_fim"] = PADRAO["expediente_inicio"], PADRAO["expediente_fim"]
     return config
 
 

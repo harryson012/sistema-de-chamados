@@ -78,22 +78,23 @@ def gerar(chamados, nomes, mes=""):
               ["Chamados abertos", len(abertos)], ["Chamados fechados", len(fechados)],
               ["Fechados no prazo", sum(prazos.situacao(c, ajustes) == "no prazo" for c in fechados)],
               ["Ainda sem fechar", sum(c["status"] != "fechado" for c in do_mes)],
-              ["Tempo médio até resolver (horas)", _media([_horas(c) for c in fechados])], [], ["Abertos por prioridade"]]
+              ["Tempo médio até resolver (horas)", _media([_horas(c) for c in fechados])], ["Nota média de quem pediu", _media([c["nota"] for c in fechados if c["nota"]])], [], ["Abertos por prioridade"]]
     por_prioridade = Counter(c["prioridade"] for c in abertos)
-    linhas += [[nome, por_prioridade[chave]] for chave, nome in PRIORIDADE.items()] + [[], ["Fechados por técnico"]]
+    linhas += [[nome, por_prioridade[chave]] for chave, nome in PRIORIDADE.items()] + [[], ["Abertos por categoria"]]
+    linhas += [[nome, n] for nome, n in Counter(c["categoria"] for c in abertos).most_common()] + [[], ["Fechados por técnico"]]
     linhas += [[nome, n] for nome, n in Counter(c["tecnico"] or "Sem técnico" for c in fechados).most_common()]
     _escrever(resumo, linhas, (36, 24), titulos=False)
     for linha in resumo.iter_rows(max_col=1):
-        if linha[0].value in ("Relatório de chamados", "Abertos por prioridade", "Fechados por técnico"):
+        if linha[0].value in ("Relatório de chamados", "Abertos por prioridade", "Abertos por categoria", "Fechados por técnico"):
             linha[0].font = Font(bold=True, size=14 if linha[0].row == 1 else 11)
 
     def quando(iso):
         return datetime.fromisoformat(iso) if iso else None
     _escrever(livro.create_sheet("Chamados"), [
-        ["Número", "Título", "Situação", "Prioridade", "Solicitante", "Máquina", "Técnico", "Aberto em", "Fechado em", "Horas até resolver", "Prazo", "No prazo", "Descrição", "O que foi feito"],
-        *([c["id"], c["titulo"], SITUACAO[c["status"]], PRIORIDADE.get(c["prioridade"], c["prioridade"]), c["solicitante"], maquina(c), c["tecnico"],
-           quando(c["aberto_em"]), quando(c["fechado_em"]), _horas(c), prazos.vence(c, ajustes), {"atrasado": "Não", "": ""}.get(prazos.situacao(c, ajustes), "Sim"), c["descricao"], c["solucao"]] for c in sorted(do_mes, key=lambda c: c["id"]))],
-        (10, 38, 16, 12, 26, 30, 20, 18, 18, 18, 18, 10, 60, 50))
+        ["Número", "Título", "Situação", "Prioridade", "Categoria", "Solicitante", "Máquina", "Técnico", "Aberto em", "Fechado em", "Horas até resolver", "Prazo", "No prazo", "Nota", "Descrição", "O que foi feito"],
+        *([c["id"], c["titulo"], SITUACAO[c["status"]], PRIORIDADE.get(c["prioridade"], c["prioridade"]), c["categoria"], c["solicitante"], maquina(c), c["tecnico"],
+           quando(c["aberto_em"]), quando(c["fechado_em"]), _horas(c), prazos.vence(c, ajustes), {"atrasado": "Não", "": ""}.get(prazos.situacao(c, ajustes), "Sim"), c["nota"], c["descricao"], c["solucao"]] for c in sorted(do_mes, key=lambda c: c["id"]))],
+        (10, 38, 16, 12, 20, 26, 30, 20, 18, 18, 18, 18, 10, 8, 60, 50))
 
     por_maquina = {}
     for c in do_mes:

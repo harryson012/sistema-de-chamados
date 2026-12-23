@@ -106,8 +106,39 @@ def receber(conexao, limite_dias=30):
     return abertos
 
 
+class Avaliacao(BaseModel):
+    resolvido: bool
+    nota: int = Field(ge=0, le=5)
+    comentario: str = Field(default="", max_length=1000)
+    quando: str = Field(min_length=10, max_length=40)
+
+
+def avaliacoes(conexao):
+    """O que quem pediu achou do atendimento. Se não resolveu, o chamado reabre. Devolve os avisos para mostrar."""
+    avisos, chamados = [], {c["pedido"]: c for c in banco.listar(conexao) if c["pedido"] and c["status"] == "fechado"}
+    for arquivo in _arquivos():
+        c, avaliacao = chamados.get(arquivo.stem), arquivo.with_suffix(".avaliacao")
+        try:
+            if not c or avaliacao.stat().st_size > MAXIMO_JSON:
+                continue
+            a = Avaliacao.model_validate(json.loads(avaliacao.read_text(encoding="utf-8")))
+        except (OSError, ValueError, ValidationError):
+            continue
+        # A avaliação vale para o fechamento que a pessoa viu: a de antes de reabrir não conta de novo.
+        if a.quando == c["avaliado_em"] or a.quando < c["fechado_em"]:
+            continue
+        banco.avaliar(conexao, c["id"], a.nota or None, a.quando)
+        comentario = a.comentario.strip()
+        if comentario:
+            banco.anotar(conexao, c["id"], c["solicitante"], comentario)
+        if not a.resolvido:
+            banco.reabrir(conexao, c["id"], c["solicitante"])
+            avisos.append(("Chamado reaberto", f"{c['solicitante']} disse que não foi resolvido: {c['titulo']}"))
+    return avisos
+
+
 def _resposta(c):
-    return {"chamado": c["id"], "situacao": c["status"], "tecnico": c["tecnico"] or "", "solucao": c["solucao"] or "",
+    return {"chamado": c["id"], "situacao": c["status"], "tecnico": c["tecnico"] or "", "solucao": c["solucao"] or "", "avaliado": c["avaliado_em"] or "",
             "atualizado": c["fechado_em"] or c["atendido_em"] or c["aberto_em"], "atendido_por": socket.gethostname()}
 
 
@@ -120,7 +151,7 @@ def responder(conexao):
             continue
         try:
             if c["status"] == "fechado" and time.time() - arquivo.stat().st_mtime > DIAS_GUARDADO * 86400:
-                for sobra in (arquivo, arquivo.with_suffix(".png"), arquivo.with_suffix(".jpg")):
+                for sobra in (arquivo, arquivo.with_suffix(".png"), arquivo.with_suffix(".jpg"), arquivo.with_suffix(".avaliacao")):
                     sobra.unlink(missing_ok=True)
                 continue
             pedido, resposta = _ler(arquivo), _resposta(c)

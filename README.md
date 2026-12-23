@@ -17,7 +17,7 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 - **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou. **Baixar em Excel** gera o relatório do mês, com resumo, chamados e as máquinas que mais dão trabalho.
 - **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um.
 - **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento.
-- **Ajustes:** nome de quem atende, cor e modo claro ou escuro, início com o Windows, ícone e avisos ao lado do relógio, atualização sozinha e pasta da cópia de segurança.
+- **Ajustes:** contas da equipe, tarefas que se repetem, categorias, prazos, cor e modo claro ou escuro, início com o Windows, ícone e avisos ao lado do relógio, atualização sozinha e pasta da cópia de segurança.
 
 ## Chamado pronto a partir do inventário
 
@@ -38,11 +38,27 @@ No quadro ou em **Máquinas**, um clique em **Abrir chamado** registra o chamado
 
 Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele aparece no chamado e pode ser incluído no mesmo chamado. Depois de fechado o chamado, o problema só volta a aparecer se uma leitura nova da máquina ainda mostrar o defeito. No formulário comum, ao escolher a máquina, os problemas dela aparecem marcados e dá para desmarcar.
 
-O sistema não tem login e por isso só atende o próprio computador.
+## Login e outros técnicos
+
+Na primeira vez, o programa pede para criar a conta do **administrador**, que cadastra as outras em **Ajustes > Contas da equipe**. O **técnico** abre, atende e fecha chamados; só o administrador muda ajustes, contas e tarefas. Cada conta tem um código de recuperação, mostrado uma vez, que troca a senha esquecida.
+
+Para outros técnicos usarem os mesmos chamados, ligue **Ajustes > Outros técnicos na rede** no computador que guarda os chamados. Os outros abrem o endereço mostrado ali pelo navegador e entram com a própria conta. Vem desligado. Antes de ligar, saiba que:
+
+- esse computador precisa ficar ligado, e o Windows pergunta se libera o acesso no firewall (escolha só redes privadas);
+- as senhas passam pela rede sem criptografia (HTTP), então use só na rede interna, nunca aberto para a internet;
+- o login protege as telas e a API. Quem usa a mesma conta do Windows nesse computador ainda alcança o arquivo dos chamados.
+
+As senhas são guardadas embaralhadas (scrypt), cinco erros seguidos fazem esperar, e as cópias de segurança não levam as contas.
+
+## Tarefas que se repetem e categorias
+
+Em **Ajustes > Tarefas que se repetem**, marque o que precisa ser feito a cada tantos dias, semanas ou meses. No dia, o chamado abre sozinho; se o da vez anterior ainda está aberto, não abre outro.
+
+Cada chamado tem uma categoria, escolhida por quem abre ou adivinhada pelo título e pela descrição. **Fechados** mostra quantos chamados cada uma teve, e o Excel também.
 
 ## Prazo e soluções prontas
 
-Cada prioridade tem um prazo em horas: 4 para alta, 24 para média e 72 para baixa. Sábado e domingo não contam, e dá para mudar tudo em **Ajustes**. O programa avisa ao lado do relógio uma hora antes de vencer e quando atrasa. Chamado reaberto recomeça o prazo.
+Cada prioridade tem um prazo em horas: 4 para alta, 10 para média e 30 para baixa. Só conta o horário de trabalho, das 8h às 18h de segunda a sexta, e dá para mudar tudo em **Ajustes**. Feriados ainda contam. O programa avisa ao lado do relógio uma hora antes de vencer e quando atrasa. Chamado reaberto recomeça o prazo.
 
 Ao fechar um chamado, aparecem até três soluções que já resolveram chamados parecidos, pelas palavras e pelos problemas da máquina. Um clique preenche o texto.
 
@@ -59,6 +75,14 @@ O programa lê a cada 20 segundos a pasta `pedidos`, dentro da pasta da equipe e
 ```
 
 O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. Quem cria esses pedidos é o botão **Pedir ajuda** do Inventário de Máquinas 1.8.0 ou mais novo.
+
+Depois de fechado, quem pediu diz se resolveu e dá uma nota de 1 a 5 (Inventário 1.10.0 ou mais novo). Isso fica num arquivo ao lado, com o mesmo nome e final `.avaliacao`:
+
+```json
+{"resolvido": false, "nota": 2, "comentario": "Parou de novo", "quando": "2026-12-22T10:00:00"}
+```
+
+Se não resolveu, o chamado reabre com o comentário nas anotações.
 
 ## Por que este projeto
 
@@ -85,6 +109,8 @@ aberto  ──atender──▶  em_atendimento  ──fechar──▶  fechado
 | GET | `/maquinas` | Lista as máquinas, com alertas e chamados pendentes |
 | GET | `/relatorio` | Total, quantidade por status e prioridade, tempo médio de resolução |
 
+A API pede usuário e senha (HTTP Basic), com a mesma conta da tela. Só `PUT /maquinas` funciona sem conta, e apenas no próprio computador, porque é por ali que o inventário envia as máquinas.
+
 Regras: título com pelo menos 3 letras, prioridade `baixa`, `media` ou `alta`, só chamado aberto pode ir para atendimento, chamado fechado não fecha de novo.
 
 ## Instalar (Windows)
@@ -95,7 +121,7 @@ Ao fechar a janela, o programa continua ao lado do relógio, e um aviso do Windo
 
 Os chamados ficam em `%LOCALAPPDATA%\SistemaDeChamados\chamados.db`. Até a versão 1.2.0 esse arquivo ficava na pasta do .exe: se o programa novo for aberto nessa mesma pasta, ele copia os chamados sozinho. Se não, use **Ajustes > Escolher o arquivo .db**.
 
-Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**. Se o firewall perguntar, pode negar o acesso à rede: o programa só atende o próprio computador.
+Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** > **Executar assim mesmo**. Se o firewall perguntar e você não ligou o acesso de outros técnicos, pode negar.
 
 Cada versão é publicada pelo GitHub Actions: na aba **Actions**, o fluxo **Publicar versão** roda os testes, gera o .exe com PyInstaller e cria a versão com o .exe anexado (veja `.github/workflows/release.yml`).
 
@@ -117,7 +143,7 @@ Abra http://127.0.0.1:8000/ para usar a tela, ou http://127.0.0.1:8000/docs para
 Exemplo pelo terminal:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/chamados -H "Content-Type: application/json" -d "{\"titulo\": \"Sem internet\", \"descricao\": \"Cabo solto na mesa 4\", \"solicitante\": \"Ana\", \"prioridade\": \"alta\"}"
+curl -u harry -X POST http://127.0.0.1:8000/chamados -H "Content-Type: application/json" -d "{\"titulo\": \"Sem internet\", \"descricao\": \"Cabo solto na mesa 4\", \"solicitante\": \"Ana\", \"prioridade\": \"alta\"}"
 ```
 
 ## Testes
@@ -132,6 +158,10 @@ python -m pytest -v
 ```
 app/
   main.py        rotas da API e validação dos dados (FastAPI + Pydantic)
+  contas.py      senhas, sessões e papéis
+  acesso.py      telas de login, contas, Ajustes e tarefas
+  tarefas.py     chamados que abrem sozinhos no dia marcado
+  categorias.py  lista de categorias e como adivinhar
   interface.py   telas (HTML gerado no servidor) e formulários
   maquinas.py    lê a lista deixada pelo Inventário de Máquinas
   problemas.py   transforma os alertas em chamados: título, prioridade e o que fazer
@@ -145,7 +175,7 @@ executavel.py    ponto de entrada do .exe (PyInstaller)
 ## Próximos passos
 
 - [x] Tela web para abrir, atender e fechar chamados
-- [ ] Login de técnico
+- [x] Login de técnico
 - [ ] Rodar com Docker
 - [ ] Publicar na nuvem (Azure App Service)
 - [x] Receber o inventário do [Inventário de Máquinas](https://github.com/harryson012/inventario-de-maquinas) junto com o chamado

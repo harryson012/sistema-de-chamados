@@ -14,11 +14,28 @@ def envelhecer(con, chamado_id, horas):
 
 
 def test_fim_de_semana_nao_conta():
+    config.salvar(expediente="nao")
     sexta = datetime(2026, 12, 18, 16, 0)
     assert prazos.somar(sexta, 4) == datetime(2026, 12, 18, 20, 0)
     assert prazos.somar(sexta, 24) == datetime(2026, 12, 21, 16, 0)
     assert prazos.somar(datetime(2026, 12, 19, 10, 0), 4) == datetime(2026, 12, 21, 4, 0)
     assert prazos.somar(sexta, 24 * 7) == datetime(2026, 12, 29, 16, 0)
+
+
+def test_so_conta_o_horario_de_trabalho():
+    assert prazos.somar(datetime(2026, 12, 22, 17, 0), 4) == datetime(2026, 12, 23, 11, 0)
+    assert prazos.somar(datetime(2026, 12, 22, 23, 0), 4) == datetime(2026, 12, 23, 12, 0)
+    assert prazos.somar(datetime(2026, 12, 18, 9, 0), 10) == datetime(2026, 12, 21, 9, 0)
+    assert prazos.somar(datetime(2026, 12, 21, 8, 0), 10) == datetime(2026, 12, 21, 18, 0)
+    config.salvar(expediente_inicio="19:00", expediente_fim="09:00")  # invertido: volta ao padrão
+    assert config.carregar()["expediente_inicio"] == "08:00"
+
+
+def test_prazo_padrao_antigo_vira_dias_de_trabalho():
+    config.gravar_json(config.pasta_dados() / "config.json", {"prazo_media": "24", "prazo_baixa": "48"})
+    assert (config.carregar()["prazo_media"], config.carregar()["prazo_baixa"]) == ("10", "48")
+    config.salvar(prazo_media="24")
+    assert config.carregar()["prazo_media"] == "24"
 
 
 def test_atrasado_perto_e_reaberto():

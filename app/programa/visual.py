@@ -71,6 +71,8 @@ td small { display:block; font-size:15px; color:var(--suave); } td strong { font
 
 .gaveta { position:fixed; z-index:5; inset:0 0 0 auto; width:min(520px,100vw); overflow:auto; padding:28px 32px 36px; background:var(--fundo); border-left:1px solid var(--linha); box-shadow:-24px 0 60px rgba(10,20,30,.28); } .gaveta header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; } .gaveta header h2 { font-size:24px; line-height:30px; }
 .gaveta form { display:grid; gap:18px; } .gaveta form > label { display:grid; gap:6px; font-weight:600; } .gaveta label .campo { font-weight:400; } .alta-caixa { min-height:180px !important; } .problemas { display:grid; gap:12px; padding:16px; border-radius:8px; background:var(--destaque); } .problemas small { display:block; font-size:14px; color:var(--suave); }
+.entrar { display:grid; gap:16px; } .rotulo { display:grid; gap:6px; font-weight:600; } .rotulo .campo { font-weight:400; } .codigo { padding:18px; border-radius:8px; background:var(--destaque); font-size:22px; line-height:30px; font-weight:600; text-align:center; letter-spacing:.04em; user-select:all; overflow-wrap:anywhere; }
+.contas { width:100%; } .conta { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:12px 0; border-top:1px solid var(--linha); } .conta:last-child { border-bottom:1px solid var(--linha); } .conta > div { flex:1 1 180px; } .ajustes .campo.curta, .ajustes .em-linha form .campo, .ajustes form.em-linha .campo { min-width:0; width:190px; } .ajustes .campo.hora { width:148px; }
 .instalar { justify-content:center; padding:32px; background:var(--lateral); } .instalar .passo { display:grid; gap:18px; width:min(620px,100%); margin:auto; padding:40px 44px; border-radius:12px; background:var(--fundo); } .passo svg { width:76px; }
 dialog { width:min(520px,calc(100vw - 32px)); padding:28px 32px; border:0; border-radius:12px; color:var(--texto); background:var(--fundo); } dialog::backdrop { background:rgba(10,20,30,.55); } dialog h2 { font-size:24px; line-height:30px; margin-bottom:10px; } dialog p, dialog ul { margin-bottom:20px; } dialog .botoes { justify-content:flex-end; } dialog ul { padding-left:20px; display:grid; gap:6px; }
 .barra { height:8px; margin-bottom:20px; background:var(--linha); } .barra i { display:block; height:100%; background:var(--acao); }
@@ -106,6 +108,7 @@ _ICONES = {
     "atualizar": "<path d='M20 11a8 8 0 1 0-2.3 6.2M20 5v6h-6'/>",
     "buscar": "<circle cx='10.5' cy='10.5' r='6.5'/><path d='M15.5 15.5L21 21'/>",
     "seta": "<path d='M4 12h15M13 6l6 6-6 6'/>",
+    "conta": "<circle cx='12' cy='8' r='4'/><path d='M4 20c1-4 4-6 8-6s7 2 8 6'/>",
     "modo": "<circle cx='12' cy='12' r='9'/><path d='M12 3v18a9 9 0 0 0 0-18z' fill='currentColor'/>",
 }
 
@@ -132,8 +135,8 @@ SCRIPT = """
   }
   setInterval(trocar, 3000);
   addEventListener('pagehide', function () { vivo.close(); }); addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); }); ligar();
-  document.querySelector('.modo').addEventListener('click', function () {
-    raiz.dataset.modo = raiz.dataset.modo === 'escuro' ? 'claro' : 'escuro';
+  if (document.querySelector('.modo')) document.querySelector('.modo').addEventListener('click', function () {
+    raiz.dataset.modo = raiz.dataset.modo === 'escuro' ? 'claro' : 'escuro'; try { localStorage.setItem('modo', raiz.dataset.modo); } catch (e) {}
     chamar('config', { modo: raiz.dataset.modo }).catch(function () {});
   });
   document.querySelectorAll('[data-fechar]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
@@ -142,7 +145,6 @@ SCRIPT = """
   document.querySelectorAll('form:not([data-baixa])').forEach(function (f) { f.addEventListener('submit', function () { enviando = true; setTimeout(function () { f.querySelectorAll('button').forEach(function (b) { b.disabled = true; }); }); }); });
   document.querySelectorAll('.solucao').forEach(function (b) { b.addEventListener('click', function () { var t = document.querySelector('textarea[name=solucao]'); t.value = b.dataset.solucao; t.focus(); }); });
   addEventListener('keydown', function (e) { var x = document.querySelector('.gaveta .fechar'); if (e.key === 'Escape' && x && !document.querySelector('dialog[open]')) x.click(); });
-  var tecnico = el('tecnico'); if (tecnico && !tecnico.value) try { tecnico.value = localStorage.getItem('tecnico') || ''; } catch (e) {}
   var chegou = document.querySelector('.chegou'); if (chegou) chegou.scrollIntoView({ block: 'nearest' });
 
   // Atualizar
@@ -249,8 +251,18 @@ SCRIPT_AJUSTES = """
     salvar({ cor: b.dataset.cor }, 'r-aparencia');
   }); });
   el('modo').addEventListener('change', function () { chamar('config', { modo: this.value }).then(function () { location.reload(); }); });
-  el('tecnico-padrao').addEventListener('change', function () { salvar({ tecnico: this.value.trim() }, 'r-tecnico'); });
+  if (!el('dias')) return;
   el('dias').addEventListener('change', function () { salvar({ dias_sem_contato: this.value }, 'r-dias'); });
+  el('expediente').addEventListener('change', function () { salvar({ expediente: this.checked ? 'sim' : 'nao' }, 'r-prazo'); });
+  document.querySelectorAll('.hora').forEach(function (c) { c.addEventListener('change', function () {
+    var h = document.querySelectorAll('.hora'), d = {}; if (!h[0].value || !h[1].value || h[0].value >= h[1].value) { el('r-prazo').textContent = 'O fim precisa ser depois do começo.'; return; }
+    h.forEach(function (o) { d[o.dataset.chave] = o.value; }); salvar(d, 'r-prazo');
+  }); });
+  el('categorias').addEventListener('change', function () { salvar({ categorias: this.value }, 'r-categorias'); });
+  el('rede').addEventListener('change', function () {
+    var c = this; el('r-rede').textContent = 'Salvando...';
+    chamar('rede', { ligar: c.checked }).then(function (r) { el('r-rede').textContent = r.reabre ? 'Salvo. O programa vai fechar e abrir de novo em alguns segundos.' : 'Salvo. Vale na próxima vez que o programa abrir.'; }, function (e) { c.checked = !c.checked; el('r-rede').textContent = 'Não deu para mudar: ' + e.message; });
+  });
   document.querySelectorAll('.prazo').forEach(function (c) { c.addEventListener('change', function () { var d = {}; d[c.dataset.chave] = c.value; salvar(d, 'r-prazo'); }); });
   el('relogio').addEventListener('change', function () { salvar({ relogio: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
   el('atualizar-sozinho').addEventListener('change', function () { salvar({ atualizar_sozinho: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });

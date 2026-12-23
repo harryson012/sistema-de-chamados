@@ -36,7 +36,7 @@ def _reservar(porta):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32" else socket.SO_REUSEADDR, 1)
     try:
-        s.bind(("127.0.0.1", porta))
+        s.bind(("0.0.0.0" if config.carregar()["rede"] == "sim" else "127.0.0.1", porta))
         s.listen(128)
         return s
     except OSError:

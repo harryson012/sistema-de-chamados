@@ -1,9 +1,10 @@
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 # O que mudou nesta versão, mostrado uma vez depois de atualizar.
 NOVIDADES = [
-    "Prazo por prioridade: alta em 4 horas, média em 24 e baixa em 72. Dá para mudar em Ajustes, e sábado e domingo não contam.",
-    "Aviso ao lado do relógio uma hora antes de o chamado vencer, e quando ele atrasa.",
-    "Ao fechar, aparecem as soluções de chamados parecidos. Um clique preenche o texto.",
-    "O relatório em Excel mostra o que foi fechado no prazo.",
+    "Login: cada técnico tem a sua conta, e o chamado registra quem atendeu. As contas ficam em Ajustes.",
+    "Outros técnicos podem usar o sistema pela rede. Vem desligado: ligue em Ajustes.",
+    "Tarefas que se repetem abrem o chamado sozinhas no dia marcado, e cada chamado tem uma categoria.",
+    "O prazo agora conta só o horário de trabalho. Quem usava os prazos de fábrica passa para 4, 10 e 30 horas.",
+    "Quem pediu ajuda pelo Inventário 1.10 dá uma nota, e o chamado reabre se não foi resolvido.",
 ]

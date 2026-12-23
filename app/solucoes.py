@@ -6,8 +6,13 @@ import unicodedata
 COMUNS = set("para com sem que nao não uma dos das por mais esta está problema problemas computador maquina chamado pedido desde hoje ontem".split())
 
 
+def simples(texto):
+    """Minúsculas e sem acento."""
+    return "".join(c for c in unicodedata.normalize("NFD", str(texto or "").lower()) if not unicodedata.combining(c))
+
+
 def _palavras(texto):
-    limpo = "".join(c for c in unicodedata.normalize("NFD", str(texto or "").lower()) if not unicodedata.combining(c))
+    limpo = simples(texto)
     # Tira o fim das palavras, para 'imprime' encontrar 'imprimindo' e 'impressora' encontrar 'impressoras'
     return {p[:6] for p in re.findall(r"[a-z]{4,}", limpo) if p not in COMUNS}
 

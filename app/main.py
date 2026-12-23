@@ -10,7 +10,7 @@ from enum import Enum
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import __version__, banco, interface, relatorio
+from . import __version__, acesso, banco, interface, relatorio
 from .maquinas import LoteDeMaquinas
 from .programa import servidor
 
@@ -19,8 +19,6 @@ app = FastAPI(
     description="Abrir, atender e fechar chamados de suporte de TI.",
     version=__version__,
 )
-# Sem login, o que protege o sistema é só responder a este computador e às páginas dele mesmo.
-app.add_middleware(servidor.SoDesteComputador)
 
 
 class Prioridade(str, Enum):
@@ -41,6 +39,7 @@ class NovoChamado(BaseModel):
     solicitante: str = Field(min_length=2, examples=["Maria, Financeiro"])
     prioridade: Prioridade = Prioridade.media
     maquina: str | None = Field(default=None, description="Código de identidade de uma máquina cadastrada")
+    categoria: str | None = Field(default=None, description="Vazia, é escolhida pelo título e pela descrição")
 
 
 class Atendimento(BaseModel):
@@ -62,6 +61,10 @@ def conexao():
     return _conexao
 
 
+# Confere a conta de quem pede. Pela rede, só com a opção ligada em Ajustes.
+app.add_middleware(servidor.Porteiro, conexao=conexao)
+
+
 def _chamado_ou_404(con, chamado_id):
     chamado = banco.buscar(con, chamado_id)
     if chamado is None:
@@ -73,7 +76,7 @@ def _chamado_ou_404(con, chamado_id):
 def abrir_chamado(novo: NovoChamado, con=Depends(conexao)):
     if novo.maquina and not banco.buscar_maquina(con, novo.maquina):
         raise HTTPException(status_code=404, detail="Máquina não encontrada")
-    return banco.criar(con, novo.titulo, novo.descricao, novo.solicitante, novo.prioridade.value, novo.maquina)
+    return banco.criar(con, novo.titulo, novo.descricao, novo.solicitante, novo.prioridade.value, novo.maquina, categoria=novo.categoria)
 
 
 @app.get("/chamados")
@@ -121,4 +124,5 @@ def ver_relatorio(con=Depends(conexao)):
 
 # A tela web usa a mesma conexão (e os testes conseguem trocá-la do mesmo jeito).
 app.include_router(interface.criar_rotas(conexao))
+app.include_router(acesso.criar_rotas(conexao))
 app.include_router(servidor.criar_rotas(conexao))

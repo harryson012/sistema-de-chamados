@@ -162,13 +162,10 @@ def test_o_mais_urgente_fica_em_destaque(cliente):
     assert "O que foi feito" not in cliente.get("/").text and "O que foi feito" in cliente.get("/?chamado=4&acao=fechar").text
 
 
-def test_nome_de_quem_atende_e_pedido_uma_vez(cliente):
-    novo(cliente, "Mouse", "baixa"), novo(cliente, "Monitor", "media")
-    assert "Quem vai atender" in cliente.post("/ui/chamados/1/atender").text and cliente.get("/chamados/1").json()["status"] == "aberto"
-    assert "Harry está atendendo" in cliente.post("/ui/chamados/1/atender", data={"tecnico": " Harry "}).text
-    assert "Quem vai atender" not in cliente.get("/").text and "value='Harry'" in cliente.get("/tela/ajustes").text
-    cliente.post("/ui/chamados/2/atender")
-    assert cliente.get("/chamados/2").json()["tecnico"] == "Harry"
+def test_quem_atende_e_a_conta_aberta(cliente):
+    cliente.post("/ui/chamados", data={"titulo": "Sem rede", "descricao": "abc", "solicitante": "Ana"})
+    cliente.post("/ui/chamados/1/atender", data={"tecnico": "Outra pessoa"})
+    assert cliente.get("/chamados/1").json()["tecnico"] == "Harry"
 
 
 def test_busca_em_tudo(cliente, tmp_path):

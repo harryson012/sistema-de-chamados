@@ -4,7 +4,9 @@ Usa o .exe de verdade: instala trazendo os chamados da versão antiga, registra 
 inventário, fica ao lado do relógio, inicia com o Windows, atualiza sozinho e desinstala.
 """
 
+import base64
 import hashlib
+import http.cookiejar
 import json
 import os
 import re
@@ -61,13 +63,27 @@ def esperar(teste, segundos, oque):
     raise SystemExit(f"FALHOU: {oque}\n{log.read_text(encoding='utf-8') if log.exists() else ''}")
 
 
+cookies = http.cookiejar.CookieJar()
+navegador = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+CONTA = {"usuario": "harry", "senha": "teste-do-windows"}
+
+
+def codigo_de(url, dados=None, cabecalhos=None):
+    """O código HTTP de um pedido sem conta."""
+    try:
+        with urllib.request.build_opener().open(urllib.request.Request(url, dados, cabecalhos or {}), timeout=20) as resposta:
+            return resposta.status, resposta.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as erro:
+        return erro.code, erro.read().decode("utf-8", "replace")
+
+
 def pedir(url, dados=None, formulario=False):
     corpo, tipo = None, {}
     if dados is not None:
         corpo = (urllib.parse.urlencode(dados) if formulario else json.dumps(dados)).encode()
         tipo = {"Content-Type": "application/x-www-form-urlencoded" if formulario else "application/json"}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, corpo, tipo), timeout=60) as resposta:
+        with navegador.open(urllib.request.Request(url, corpo, tipo), timeout=60) as resposta:
             texto = resposta.read().decode()
             return json.loads(texto) if "json" in resposta.headers["Content-Type"] else texto
     except urllib.error.HTTPError as erro:
@@ -132,6 +148,13 @@ assert url == "http://127.0.0.1:8000/", url
 assert exe.is_file() and all(a.is_file() for a in atalhos), atalhos
 assert valor(instalar.CHAVE_INICIO, instalar.VALOR) == f'"{exe}" --segundo-plano'
 assert valor(instalar.CHAVE_REMOVER, "DisplayName") == "Sistema de Chamados"
+assert codigo_de(url + "chamados")[0] == 401 and "Crie a conta do administrador" in codigo_de(url, None, {"Accept": "text/html"})[1]
+assert "Guarde este código" in pedir(url + "criar-conta", dict(CONTA, nome="Harry", repetir=CONTA["senha"]), formulario=True)
+assert codigo_de(url + "criar-conta", urllib.parse.urlencode(dict(CONTA, usuario="outro", nome="Outro", repetir=CONTA["senha"])).encode())[0] == 403
+assert codigo_de(url + "entrar", b"usuario=harry&senha=errada-123")[0] == 401
+basico = {"Authorization": "Basic " + base64.b64encode(f"{CONTA['usuario']}:{CONTA['senha']}".encode()).decode()}
+assert codigo_de(url + "chamados", None, basico)[0] == 200
+ok("pede login: criou a conta do administrador e recusa quem nao entrou")
 assert "Chamado antigo" in pedir(url) and (DADOS / "chamados.db").is_file()
 ok("instalou, com atalhos, inicio com o Windows e os chamados da versao antiga")
 
@@ -201,7 +224,35 @@ assert pedido["solicitante"] == "Maria, RH" and pedido["prioridade"] == "alta" a
 pedir(url + f"chamados/{pedido['id']}/fechar", {"solucao": "Papel trocado"})
 esperar(lambda: json.loads(arquivo.read_text(encoding="utf-8"))["resposta"]["solucao"] == "Papel trocado", 60, "a solução não voltou para quem pediu")
 ok("pedido de ajuda virou chamado com o print, e a resposta voltou")
-planilha = urllib.request.urlopen(url + "tela/relatorio.xlsx").read()
+arquivo.with_suffix(".avaliacao").write_text(json.dumps({"resolvido": False, "nota": 2, "comentario": "Parou de novo", "quando": banco.agora()}), encoding="utf-8")
+esperar(lambda: pedir(url + f"chamados/{pedido['id']}")["status"] == "aberto", 60, "a avaliação não reabriu o chamado")
+assert pedido["categoria"] == "Impressora" and "Parou de novo" in pedir(url + f"?chamado={pedido['id']}")
+pedir(url + f"chamados/{pedido['id']}/fechar", {"solucao": "Impressora trocada"})
+ok("quem pediu disse que nao resolveu, e o chamado reabriu")
+
+# Outros técnicos na rede: desligado ninguém entra, ligado pede login e não deixa mexer no programa
+na_rede = f"http://{socket.gethostbyname(socket.gethostname())}:8000/"
+
+
+def alcanca():
+    try:
+        return codigo_de(na_rede + "entrar")[0] == 200
+    except OSError:
+        return False
+
+
+assert not alcanca(), "aceitou a rede com a opção desligada"
+AVISO.unlink()
+pedir(url + "programa/rede", {"ligar": True})
+assert novo_endereco() == url
+esperar(alcanca, 30, "não abriu pela rede")
+assert codigo_de(na_rede + "chamados")[0] == 401 and codigo_de(na_rede + "programa/sair", b"{}")[0] == 403
+assert "Chamado antigo" in codigo_de(na_rede + "chamados", None, basico)[1] and codigo_de(na_rede + "programa/config", b"{}", basico)[0] == 403
+AVISO.unlink()
+pedir(url + "programa/rede", {"ligar": False})
+assert novo_endereco() == url and not alcanca()
+ok("acesso pela rede: so ligado, so com login, e desliga")
+planilha = navegador.open(url + "tela/relatorio.xlsx").read()
 assert planilha[:2] == b"PK" and len(planilha) > 5000
 copia = esperar(lambda: list((DADOS / "copias").glob("chamados-*.db")), 40, "não fez a cópia do dia")
 pasta_fora = TEMP / "cópias da equipe"

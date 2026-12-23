@@ -1,4 +1,4 @@
-"""Prazo para resolver cada chamado, conforme a prioridade. Sábado e domingo não contam."""
+"""Prazo para resolver cada chamado, conforme a prioridade. Só conta o horário de trabalho, de segunda a sexta."""
 
 from datetime import datetime, timedelta
 
@@ -11,28 +11,34 @@ def horas(prioridade, ajustes=None):
     return int((ajustes or config.carregar()).get(f"prazo_{prioridade}") or 0)
 
 
-def _pular_fim_de_semana(quando):
-    if quando.weekday() < 5:
-        return quando
-    return (quando + timedelta(days=7 - quando.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+def _expediente(ajustes):
+    """(começo, fim) do dia em minutos. Sem horário de trabalho, o dia inteiro."""
+    if ajustes["expediente"] != "sim":
+        return 0, 24 * 60
+    return tuple(int(ajustes[k][:2]) * 60 + int(ajustes[k][3:]) for k in ("expediente_inicio", "expediente_fim"))
 
 
-def somar(inicio, quantas):
-    """Soma horas corridas de segunda a sexta."""
-    quando, falta = _pular_fim_de_semana(inicio), timedelta(hours=quantas)
+def somar(inicio, quantas, ajustes=None):
+    """Soma horas de trabalho, de segunda a sexta."""
+    abre, fecha = _expediente(ajustes or config.carregar())
+    falta, dia, quando = timedelta(hours=quantas), inicio.replace(hour=0, minute=0, second=0, microsecond=0), inicio
     while True:
-        sabado = (quando + timedelta(days=5 - quando.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-        if quando + falta <= sabado:
-            return quando + falta
-        falta -= sabado - quando
-        quando = sabado + timedelta(days=2)
+        if dia.weekday() < 5:
+            comeco, fim = max(quando, dia + timedelta(minutes=abre)), dia + timedelta(minutes=fecha)
+            if comeco < fim:
+                if comeco + falta <= fim:
+                    return comeco + falta
+                falta -= fim - comeco
+        dia += timedelta(days=1)
+        quando = dia
 
 
 def vence(chamado, ajustes=None):
     """Quando o chamado vence, ou None se essa prioridade não tem prazo. Reaberto, o prazo recomeça."""
+    ajustes = ajustes or config.carregar()
     quantas = horas(chamado["prioridade"], ajustes)
     try:
-        return somar(datetime.fromisoformat(chamado.get("reaberto_em") or chamado["aberto_em"]), quantas) if quantas else None
+        return somar(datetime.fromisoformat(chamado.get("reaberto_em") or chamado["aberto_em"]), quantas, ajustes) if quantas else None
     except (TypeError, ValueError):
         return None
 

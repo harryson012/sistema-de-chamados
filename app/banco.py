@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from . import categorias, contas
+
 CAMINHO_PADRAO = "chamados.db"
 
 ESQUEMA = """
@@ -24,7 +26,22 @@ CREATE TABLE IF NOT EXISTS chamados (
     maquina       TEXT,
     problemas     TEXT,
     pedido        TEXT,
-    reaberto_em   TEXT
+    reaberto_em   TEXT,
+    categoria     TEXT,
+    tarefa        INTEGER,
+    nota          INTEGER,
+    avaliado_em   TEXT
+);
+CREATE TABLE IF NOT EXISTS tarefas (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo        TEXT NOT NULL,
+    descricao     TEXT NOT NULL,
+    prioridade    TEXT NOT NULL,
+    categoria     TEXT NOT NULL,
+    cada          INTEGER NOT NULL,
+    unidade       TEXT NOT NULL,
+    dia           INTEGER NOT NULL,
+    proxima       TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS anotacoes (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +83,7 @@ MAXIMO_ANEXO = 10_000_000  # bytes
 IMAGENS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
 # Colunas criadas depois da primeira versão: bancos antigos ganham sem perder os chamados.
 COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"), ("chamados", "pedido", "TEXT"), ("chamados", "reaberto_em", "TEXT"),
+                 ("chamados", "categoria", "TEXT"), ("chamados", "tarefa", "INTEGER"), ("chamados", "nota", "INTEGER"), ("chamados", "avaliado_em", "TEXT"),
                  ("maquinas", "automatica", "INTEGER NOT NULL DEFAULT 0"), ("maquinas", "na_lista", "INTEGER NOT NULL DEFAULT 1"))
 
 
@@ -83,10 +101,12 @@ def conectar(caminho=None):
 
 def preparar(conexao):
     """Cria o que falta no banco, novo ou de uma versão anterior."""
-    conexao.executescript(ESQUEMA)
+    conexao.executescript(ESQUEMA + contas.ESQUEMA)
     for tabela, coluna, tipo in COLUNAS_NOVAS:
         if coluna not in [c["name"] for c in conexao.execute(f"PRAGMA table_info({tabela})")]:
             conexao.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+    for c in conexao.execute("SELECT id, titulo, descricao, problemas FROM chamados WHERE categoria IS NULL").fetchall():
+        conexao.execute("UPDATE chamados SET categoria = ? WHERE id = ?", (categorias.adivinhar(c["titulo"], c["descricao"], json.loads(c["problemas"] or "[]")), c["id"]))
     conexao.commit()
 
 
@@ -104,11 +124,12 @@ def copiar(origem, conexao):
     preparar(conexao)
 
 
-def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=(), pedido=None):
+def criar(conexao, titulo, descricao, solicitante, prioridade, maquina=None, problemas=(), pedido=None, categoria=None, tarefa=None):
     cursor = conexao.execute(
-        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas, pedido) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (titulo, descricao, solicitante, prioridade, agora(), maquina or None, json.dumps(list(problemas)) if problemas else None, pedido),
+        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, aberto_em, maquina, problemas, pedido, categoria, tarefa) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (titulo, descricao, solicitante, prioridade, agora(), maquina or None, json.dumps(list(problemas)) if problemas else None, pedido,
+         categorias.valida(categoria, titulo, descricao, problemas), tarefa),
     )
     conexao.commit()
     return buscar(conexao, cursor.lastrowid)
@@ -135,7 +156,7 @@ def listar(conexao, status=None):
 
 def atender(conexao, chamado_id, tecnico):
     conexao.execute(
-        "UPDATE chamados SET status = 'em_atendimento', tecnico = ?, atendido_em = ? WHERE id = ?",
+        "UPDATE chamados SET status = 'em_atendimento', tecnico = ?, atendido_em = ? WHERE id = ? AND status = 'aberto'",
         (tecnico, agora(), chamado_id),
     )
     conexao.commit()
@@ -151,11 +172,12 @@ def fechar(conexao, chamado_id, solucao):
     return buscar(conexao, chamado_id)
 
 
-def corrigir(conexao, chamado_id, titulo, descricao, solicitante, prioridade, maquina, solucao=None):
+def corrigir(conexao, chamado_id, titulo, descricao, solicitante, prioridade, maquina, solucao=None, categoria=None, tecnico=None):
     """Trocar a máquina solta os problemas da anterior, que voltam para a fila dela."""
     conexao.execute("UPDATE chamados SET titulo = ?, descricao = ?, solicitante = ?, prioridade = ?, solucao = COALESCE(?, solucao), "
+                    "categoria = COALESCE(?, categoria), tecnico = COALESCE(?, tecnico), "
                     "problemas = CASE WHEN COALESCE(maquina, '') = ? THEN problemas END, maquina = ? WHERE id = ?",
-                    (titulo, descricao, solicitante, prioridade, solucao, maquina or "", maquina or None, chamado_id))
+                    (titulo, descricao, solicitante, prioridade, solucao, categoria, tecnico, maquina or "", maquina or None, chamado_id))
     conexao.commit()
     return buscar(conexao, chamado_id)
 
@@ -167,6 +189,17 @@ def reabrir(conexao, chamado_id, autor):
     conexao.execute("UPDATE chamados SET status = 'aberto', tecnico = NULL, solucao = NULL, atendido_em = NULL, fechado_em = NULL, reaberto_em = ? WHERE id = ?", (agora(), chamado_id))
     conexao.commit()
     return buscar(conexao, chamado_id)
+
+
+def assumir(conexao, chamado_id, tecnico):
+    """Fechado direto da fila: fica registrado quem fechou."""
+    conexao.execute("UPDATE chamados SET tecnico = ? WHERE id = ?", (tecnico, chamado_id))
+    conexao.commit()
+
+
+def avaliar(conexao, chamado_id, nota, quando):
+    conexao.execute("UPDATE chamados SET nota = ?, avaliado_em = ? WHERE id = ?", (nota, quando, chamado_id))
+    conexao.commit()
 
 
 def anotar(conexao, chamado_id, autor, texto):
