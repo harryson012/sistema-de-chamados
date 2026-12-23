@@ -21,7 +21,8 @@ PASTA = "pedidos"
 NOME = re.compile(r"^[0-9a-f]{32}\.json$")
 MAXIMO_JSON = 20_000       # bytes
 MAXIMO_POR_VEZ = 50
-DIAS_GUARDADO = 30         # depois de fechado, o arquivo do pedido sai da pasta
+DIAS_PRINT = 30            # depois de fechado, o print sai da pasta: ele já está no chamado
+DIAS_GUARDADO = 365        # e o pedido, para a pessoa ainda ver e reabrir
 
 
 class Pedido(BaseModel):
@@ -32,6 +33,7 @@ class Pedido(BaseModel):
     identidade: str = Field(default="", max_length=80)
     maquina: str = Field(default="", max_length=120)
     criado_em: str = Field(default="", max_length=40)
+    conta: str = Field(default="", max_length=64)  # de quem pediu, no Inventário: é por ela que a pessoa acha o pedido em outro computador
     resposta: dict | None = None
 
 
@@ -175,10 +177,12 @@ def responder(conexao):
         if not c:
             continue
         try:
-            if c["status"] == "fechado" and time.time() - arquivo.stat().st_mtime > DIAS_GUARDADO * 86400:
-                for sobra in (arquivo, arquivo.with_suffix(".png"), arquivo.with_suffix(".jpg"), arquivo.with_suffix(".avaliacao")):
+            idade = time.time() - arquivo.stat().st_mtime if c["status"] == "fechado" else 0
+            if idade > DIAS_PRINT * 86400:
+                for sobra in (arquivo.with_suffix(".png"), arquivo.with_suffix(".jpg"), *([arquivo, arquivo.with_suffix(".avaliacao")] if idade > DIAS_GUARDADO * 86400 else [])):
                     sobra.unlink(missing_ok=True)
-                continue
+                if idade > DIAS_GUARDADO * 86400:
+                    continue
             pedido, resposta = _ler(arquivo), _resposta(c)
             if pedido.resposta and pedido.resposta.get("atendido_por") != resposta["atendido_por"]:
                 continue  # outro computador recebeu primeiro: quem responde é ele

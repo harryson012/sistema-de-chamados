@@ -102,7 +102,7 @@ def test_parar_e_voltar_pela_tela(cliente, con):
 def test_passar_chamado_e_ver_so_os_meus(limpo):
     chefe = limpo()
     primeira(chefe)
-    chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "senha": "senha-da-bia"})
+    chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "email": "bia@empresa.com.br", "senha": "senha-da-bia"})
     novo = {"descricao": "abc", "solicitante": "Ana"}
     for titulo, tecnico in (("Impressora", "Bia"), ("Monitor", ""), ("Teclado", "Inventado")):
         chefe.post("/ui/chamados", data=dict(novo, titulo=titulo, tecnico=tecnico))
@@ -116,7 +116,7 @@ def test_passar_chamado_e_ver_so_os_meus(limpo):
     chefe.post("/ui/chamados/2/passar", data={"tecnico": ""})  # em atendimento precisa de alguém
     assert banco.buscar(con, 2)["tecnico"] == "Bia"
     bia = limpo()
-    bia.post("/entrar", data={"usuario": "bia", "senha": "senha-da-bia"})
+    bia.post("/entrar", data={"usuario": "bia", "email": "bia@empresa.com.br", "senha": "senha-da-bia"})
     assert "Meus 2" in bia.get("/").text and "Sem responsável 1" in bia.get("/").text
     bia.get("/?de=meus")
     tela = bia.get("/").text

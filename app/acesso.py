@@ -4,10 +4,11 @@ import socket
 from datetime import date
 from urllib.parse import urlencode
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from . import banco, categorias, contas, tarefas
+from . import banco, categorias, contas, correio, tarefas
 from .interface import MESES, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _porta, pagina_ajustes
 from .programa import config, seguro
 from .programa.servidor import programa
@@ -37,15 +38,16 @@ def _forca():
 
 def pagina_entrar(ir="/", erro="", usuario=""):
     corpo = f"""<form method='post' action='/entrar' class='entrar'><input type='hidden' name='ir' value='{_e(_ir_para(ir))}'>
-{_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}'" + ("" if usuario else " autofocus"))}
+{_campo('usuario', 'E-mail ou usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}'" + ("" if usuario else " autofocus"))}
 {_campo('senha', 'Senha', 'password', "autocomplete='current-password'" + (" autofocus" if usuario else ""), "<a href='/recuperar'>Esqueci a senha</a>")}
 <label class='marcar'><input type='checkbox' name='lembrar' value='sim'> Continuar conectado por {contas.DIAS_LEMBRADO} dias</label>
 <button class='btn acao grande'>Entrar</button></form>"""
     return _passo("Entre na sua conta", "Use o usuário que o administrador criou para você.", corpo, erro)
 
 
-def pagina_primeira(erro="", nome="", usuario=""):
+def pagina_primeira(erro="", nome="", usuario="", email=""):
     corpo = f"""<form method='post' action='/criar-conta' class='entrar'>{_campo('nome', 'Seu nome', extra=f"autocomplete='name' value='{_e(nome or config.carregar()['tecnico'])}' autofocus")}
+{_campo('email', 'E-mail', 'email', f"autocomplete='email' autocapitalize='none' value='{_e(email)}'")}
 {_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' placeholder='Ex.: harry' value='{_e(usuario)}'")}
 {_campo('senha', 'Senha', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}{_forca()}
 {_campo('repetir', 'Repita a senha', 'password', "autocomplete='new-password'")}
@@ -54,23 +56,35 @@ def pagina_primeira(erro="", nome="", usuario=""):
 
 
 def pagina_recuperar(erro="", usuario=""):
-    corpo = f"""<form method='post' action='/recuperar' class='entrar'>{_campo('usuario', 'Usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}' autofocus")}
-{_campo('codigo', 'Código de recuperação', extra="placeholder='XXXXX-XXXXX-XXXXX-XXXXX' autocomplete='off'")}{_campo('senha', 'Senha nova', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}{_forca()}
-<button class='btn acao grande'>Trocar a senha</button><a class='voltar' href='/entrar'>Voltar para entrar</a></form>"""
-    return _passo("Crie uma senha nova", "Use o código que apareceu quando a conta foi criada. Se não tem o código, um administrador pode trocar a sua senha em Ajustes.", corpo, erro)
+    corpo = f"""<form method='post' action='/recuperar' class='entrar'>{_campo('usuario', 'E-mail ou usuário', extra=f"autocomplete='username' autocapitalize='none' value='{_e(usuario)}' autofocus")}
+<button class='btn acao grande'>Enviar código</button><a class='voltar' href='/entrar'>Voltar para entrar</a></form>"""
+    return _passo("Esqueceu a senha?", "Escreva o seu e-mail ou usuário. O código para criar uma senha nova chega no e-mail da conta.", corpo, erro)
 
 
-def pagina_codigo(conta, codigo, voltar="/"):
-    dono = "Guarde este código" if conta["id"] == contas.atual()["id"] or not contas.atual()["id"] else f"Entregue este código a {_e(conta['nome'])}"
-    corpo = f"<p class='codigo' id='codigo'>{codigo}</p><div class='entrar'><button type='button' class='btn grande' id='copiar-codigo'>Copiar</button><a class='btn acao grande' href='{_e(voltar)}'>Já guardei, continuar</a></div>"
-    return _passo(dono, "Ele troca a senha da conta se ela for esquecida, e aparece só esta vez. Anote num lugar seguro, fora deste computador.", corpo)
+def pagina_redefinir(usuario, erro=""):
+    outro = "<button class='elo' form='outro-codigo'>Enviar outro</button>"
+    corpo = f"""<form method='post' action='/recuperar' id='outro-codigo'><input type='hidden' name='usuario' value='{_e(usuario)}'></form>
+<form method='post' action='/redefinir' class='entrar'><input type='hidden' name='usuario' value='{_e(usuario)}'>
+{_campo('codigo', 'Código do e-mail', extra="placeholder='000000' autocomplete='one-time-code' autofocus", ao_lado=outro)}{_campo('senha', 'Senha nova', 'password', f"autocomplete='new-password' minlength='{contas.MINIMO_SENHA}'")}{_forca()}
+<button class='btn acao grande'>Trocar a senha e entrar</button><a class='voltar' href='/entrar'>Voltar para entrar</a></form>"""
+    return _passo("Confira o seu e-mail", f"Se existe uma conta com e-mail para <b>{_e(usuario)}</b>, o código acabou de ser enviado. Ele vale por {contas.VALE_MINUTOS} minutos. Não achou? Olhe também no spam.", corpo, erro)
 
 
-def _secao_conta(eu):
-    return f"""<section id='conta'><h2>Minha conta</h2><div><p><b>{_e(eu['nome'])}</b>, usuário {_e(eu['usuario'])}, {contas.PAPEIS.get(eu['papel'], '').lower()}</p>
-<form method='post' action='/ui/conta/senha' class='em-linha'><input class='campo' type='password' name='atual' required placeholder='Senha atual' aria-label='Senha atual' autocomplete='current-password'>
-<input class='campo' type='password' name='nova' required minlength='{contas.MINIMO_SENHA}' placeholder='Senha nova' aria-label='Senha nova' autocomplete='new-password'><button class='btn'>Trocar senha</button></form>
-<form method='post' action='/ui/conta/sair'><button class='btn'>Sair da conta</button></form></div></section>"""
+ATUAL = "<input class='campo' type='password' name='atual' required placeholder='Senha atual' aria-label='Senha atual' autocomplete='current-password'>"
+NOVA = f"<input class='campo' type='password' name='nova' required minlength='{contas.MINIMO_SENHA}' placeholder='Senha nova' aria-label='Senha nova' autocomplete='new-password'>"
+
+
+def _secao_conta(eu, codigo=False):
+    """Com o envio de e-mail configurado, a senha só muda com o código que chega nele."""
+    falta = "" if eu["email"] else "<p class='alta'>Cadastre o seu e-mail. Sem ele, não dá para receber o código se você esquecer a senha.</p>"
+    if eu["email"] and correio.configurado():
+        digitar = f"""<form method='post' action='/ui/conta/redefinir' class='em-linha'><input class='campo' name='codigo' required maxlength='30' inputmode='numeric' placeholder='Código do e-mail' aria-label='Código do e-mail' autocomplete='one-time-code' autofocus>{NOVA}<button class='btn'>Trocar senha</button></form>""" if codigo else ""
+        senha = f"""<p>O código para trocar a senha chega em <b>{_e(eu['email'])}</b>.</p>{digitar}<form method='post' action='/ui/conta/codigo'><button class='btn'>{'Enviar outro código' if codigo else 'Enviar código para trocar a senha'}</button></form>"""
+    else:
+        senha = f"<form method='post' action='/ui/conta/senha' class='em-linha'>{ATUAL}{NOVA}<button class='btn'>Trocar senha</button></form>"
+    return f"""<section id='conta'><h2>Minha conta</h2><div><p><b>{_e(eu['nome'])}</b>, usuário {_e(eu['usuario'])}, {contas.PAPEIS.get(eu['papel'], '').lower()}</p>{falta}
+<form method='post' action='/ui/conta/email' class='em-linha'><input class='campo' type='email' name='email' required maxlength='120' value='{_e(eu['email'])}' placeholder='Seu e-mail' aria-label='Seu e-mail' autocomplete='email'>{ATUAL}<button class='btn'>Salvar e-mail</button></form>
+{senha}<form method='post' action='/ui/conta/sair'><button class='btn'>Sair da conta</button></form></div></section>"""
 
 
 def _secao_equipe(eu, lista):
@@ -80,15 +94,41 @@ def _secao_equipe(eu, lista):
         outro = contas.TECNICO if c["papel"] == contas.ADMIN else contas.ADMIN
         botoes = "" if c["id"] == eu["id"] else (
             f"<form method='post' action='/ui/contas/{c['id']}/mudar'><button class='btn' name='papel' value='{outro}'>Tornar {contas.PAPEIS[outro].lower()}</button> "
-            f"<button class='btn' name='ativa' value='{'nao' if c['ativa'] else 'sim'}'>{'Desativar' if c['ativa'] else 'Ativar'}</button></form>"
-            f"<form method='post' action='/ui/contas/{c['id']}/senha' class='em-linha'><input class='campo curta' type='password' name='nova' required minlength='{contas.MINIMO_SENHA}' placeholder='Senha nova' aria-label='Senha nova de {_e(c['nome'])}' autocomplete='new-password'><button class='btn'>Trocar senha</button></form>")
-        linhas += f"<div class='conta'><div><b>{_e(c['nome'])}</b><p class='suave'>{_e(c['usuario'])}, {situacao}</p></div>{botoes}</div>"
+            f"<button class='btn' name='ativa' value='{'nao' if c['ativa'] else 'sim'}'>{'Desativar' if c['ativa'] else 'Ativar'}</button> <a class='btn' href='/tela/contas/{c['id']}/excluir'>Excluir</a></form>"
+            f"<form method='post' action='/ui/contas/{c['id']}/senha' class='em-linha'><input class='campo curta' type='password' name='nova' required minlength='{contas.MINIMO_SENHA}' placeholder='Senha provisória' aria-label='Senha provisória de {_e(c['nome'])}' autocomplete='new-password'><button class='btn'>Definir</button></form>")
+        linhas += f"<div class='conta'><div><b>{_e(c['nome'])}</b><p class='suave'>{_e(c['usuario'])}, {_e(c['email']) or 'sem e-mail'}<br>{situacao}</p></div>{botoes}</div>"
     return f"""<section id='equipe'><h2>Contas da equipe</h2><div><div class='contas'>{linhas}</div>
 <form method='post' action='/ui/contas' class='em-linha'><input class='campo' name='nome' required maxlength='80' placeholder='Nome' aria-label='Nome da conta nova'>
+<input class='campo' type='email' name='email' required maxlength='120' placeholder='E-mail' aria-label='E-mail da conta nova' autocomplete='off'>
 <input class='campo' name='usuario' required maxlength='40' autocapitalize='none' placeholder='Usuário' aria-label='Usuário da conta nova'>
 <input class='campo' type='password' name='senha' required minlength='{contas.MINIMO_SENHA}' placeholder='Senha provisória' aria-label='Senha da conta nova' autocomplete='new-password'>
 <select class='campo' name='papel' aria-label='Papel da conta nova'>{_opcoes({contas.TECNICO: 'Técnico', contas.ADMIN: 'Administrador'}, contas.TECNICO)}</select><button class='btn'>Criar conta</button></form>
 <p>O administrador muda os ajustes e as contas. O técnico atende os chamados.</p></div></section>"""
+
+
+def _secao_correio():
+    c = correio.ler()
+    atual = c or {"servico": "gmail", "de": "", "servidor": "", "porta": 587, "seguranca": "starttls", "usuario": ""}
+    if c and c["emprestada"]:
+        situacao = f"<p>Os códigos saem de <b>{_e(c['de'])}</b>, o mesmo e-mail configurado no Inventário de Máquinas deste computador.</p>"
+    elif c:
+        situacao = f"<p>Os códigos saem de <b>{_e(c['de'])}</b>.</p>"
+    else:
+        situacao = "<p class='alta'>Ainda não configurado. Sem isso, ninguém recebe o código para trocar a senha.</p>"
+    apagar = "<form method='post' action='/ui/correio/apagar'><button class='btn'>Parar de usar este e-mail</button></form>" if c and not c["emprestada"] else ""
+    return f"""<section id='correio'><h2>E-mail dos códigos</h2><div>{situacao}<form method='post' action='/ui/correio' class='correio'>
+<label>Serviço<select class='campo' name='servico'>{_opcoes({k: v[0] for k, v in correio.SERVICOS.items()}, atual['servico'])}</select></label><label>E-mail que envia<input class='campo' type='email' name='de' required maxlength='120' value='{_e(atual['de'])}' autocomplete='off'></label>
+<label>Senha do e-mail<input class='campo' type='password' name='senha' maxlength='200' autocomplete='new-password' placeholder='{'Vazia mantém a de agora' if c else ''}'></label>
+<label class='so-outro'>Servidor<input class='campo' name='servidor' maxlength='250' value='{_e(atual['servidor'])}' placeholder='Ex.: smtp.suaempresa.com.br'></label><label class='so-outro'>Porta<input class='campo' type='number' name='porta' min='1' max='65535' value='{atual['porta']}'></label>
+<label class='so-outro'>Segurança<select class='campo' name='seguranca'>{_opcoes(correio.SEGURANCAS, atual['seguranca'])}</select></label><label class='so-outro'>Usuário<input class='campo' name='usuario' maxlength='120' value='{_e(atual['usuario'])}' autocomplete='off'></label>
+<p class='suave so-gmail'>No Gmail, use uma <a href='https://myaccount.google.com/apppasswords' target='_blank' rel='noopener'>senha de app</a>, que o Google cria para contas com verificação em duas etapas. A senha normal da conta não funciona.</p>
+<p class='suave so-microsoft'>O administrador do Microsoft 365 precisa permitir SMTP autenticado nesta caixa. A Microsoft está aposentando esse tipo de envio.</p>
+<button class='btn'>Enviar teste e salvar</button></form>{apagar}</div></section>"""
+
+
+def pagina_excluir(conta, erro=""):
+    corpo = f"""<form method='post' action='/ui/contas/{conta['id']}/excluir' class='entrar'><button class='btn acao grande'>Excluir de vez</button><a class='voltar' href='/tela/ajustes#equipe'>Cancelar</a></form>"""
+    return _passo(f"Excluir a conta de {_e(conta['nome'])}?", "Essa pessoa deixa de entrar, e não dá para desfazer. O nome dela continua nos chamados que atendeu.", corpo, erro)
 
 
 def _secao_rede(ajustes):
@@ -153,6 +193,10 @@ def criar_rotas(obter_conexao):
         if contas.atual()["papel"] != contas.ADMIN:
             raise HTTPException(403, "Só o administrador pode fazer isso")
 
+    def so_local():
+        if not contas.e_local():
+            raise HTTPException(403, "Só no computador onde o sistema está instalado")
+
     def ajustes(recado="", erro=""):
         return RedirectResponse("/tela/ajustes?" + urlencode({"erro": erro} if erro else {"recado": recado}), status_code=303)
 
@@ -183,29 +227,37 @@ def criar_rotas(obter_conexao):
         return com_sessao(RedirectResponse(_ir_para(ir), status_code=303), con, conta, lembrar == "sim", pedido)
 
     @router.post("/criar-conta", response_class=HTMLResponse)
-    def primeira_conta(pedido: Request, nome: str = Form(""), usuario: str = Form(""), senha: str = Form(""), repetir: str = Form(""), con=Depends(obter_conexao)):
+    def primeira_conta(pedido: Request, nome: str = Form(""), usuario: str = Form(""), email: str = Form(""), senha: str = Form(""), repetir: str = Form(""), con=Depends(obter_conexao)):
         """Só a primeira, e só no próprio computador. As outras são criadas pelo administrador."""
         if not contas.e_local() or contas.tem_conta(con):
             raise HTTPException(403, "A conta do administrador já existe")
         try:
             if senha != repetir:
                 raise ValueError("as duas senhas estão diferentes")
-            conta, codigo = contas.criar(con, nome, usuario, senha, contas.ADMIN)
+            conta = contas.criar(con, nome, usuario, senha, contas.ADMIN, correio.endereco(email))
         except ValueError as erro:
-            return HTMLResponse(pagina_primeira(str(erro), nome, usuario), 400)
-        return com_sessao(HTMLResponse(pagina_codigo(conta, codigo)), con, conta, False, pedido)
+            return HTMLResponse(pagina_primeira(str(erro), nome, usuario, email), 400)
+        return com_sessao(RedirectResponse("/", status_code=303), con, conta, False, pedido)
 
     @router.get("/recuperar", response_class=HTMLResponse)
     def tela_recuperar():
         return pagina_recuperar()
 
     @router.post("/recuperar", response_class=HTMLResponse)
+    def pedir_codigo(usuario: str = Form(""), con=Depends(obter_conexao)):
+        try:
+            contas.enviar_codigo(con, usuario)
+        except (ValueError, RuntimeError) as erro:
+            return HTMLResponse(pagina_recuperar(str(erro), usuario), 400)
+        return pagina_redefinir(usuario.strip())
+
+    @router.post("/redefinir", response_class=HTMLResponse)
     def usar_codigo(pedido: Request, usuario: str = Form(""), codigo: str = Form(""), senha: str = Form(""), con=Depends(obter_conexao)):
         try:
-            conta, novo = contas.recuperar(con, usuario, codigo, senha, origem(pedido))
+            conta = contas.usar_codigo(con, usuario, codigo, senha, origem(pedido))
         except ValueError as erro:
-            return HTMLResponse(pagina_recuperar(str(erro), usuario), 429 if isinstance(erro, contas.Bloqueado) else 401)
-        return com_sessao(HTMLResponse(pagina_codigo(conta, novo)), con, conta, False, pedido)
+            return HTMLResponse(pagina_redefinir(usuario, str(erro)), 429 if isinstance(erro, contas.Bloqueado) else 401)
+        return com_sessao(RedirectResponse("/", status_code=303), con, conta, False, pedido)
 
     @router.post("/ui/conta/sair")
     def sair(pedido: Request, con=Depends(obter_conexao)):
@@ -217,6 +269,8 @@ def criar_rotas(obter_conexao):
     @router.post("/ui/conta/senha")
     def minha_senha(pedido: Request, atual: str = Form(""), nova: str = Form(""), con=Depends(obter_conexao)):
         eu = contas.atual()
+        if eu["email"] and correio.configurado():
+            return ajustes(erro="A senha não foi trocada: use o código que vai para o seu e-mail.")
         try:
             contas.conferir_acesso(con, eu["usuario"], atual, origem(pedido))
             contas.trocar_senha(con, eu["id"], nova, manter=pedido.cookies.get(contas.COOKIE) or "")
@@ -224,14 +278,64 @@ def criar_rotas(obter_conexao):
             return ajustes(erro="A senha não foi trocada: " + str(erro).replace("usuário ou senha errados", "a senha atual está errada") + ".")
         return ajustes("Senha trocada.")
 
+    @router.post("/ui/conta/email")
+    def meu_email(pedido: Request, email: str = Form(""), atual: str = Form(""), con=Depends(obter_conexao)):
+        """O e-mail recebe o código de senha, então mudar pede a senha atual."""
+        eu = contas.atual()
+        try:
+            contas.conferir_acesso(con, eu["usuario"], atual, origem(pedido))
+            contas.mudar_email(con, eu["id"], email)
+        except ValueError as erro:
+            return ajustes(erro="O e-mail não foi salvo: " + str(erro).replace("usuário ou senha errados", "a senha atual está errada") + ".")
+        return ajustes("E-mail salvo.")
+
+    @router.post("/ui/conta/codigo")
+    def codigo_para_mim(con=Depends(obter_conexao)):
+        eu = contas.atual()
+        try:
+            if not eu["email"]:
+                raise ValueError("cadastre o seu e-mail primeiro")
+            contas.enviar_codigo(con, eu["email"])
+        except (ValueError, RuntimeError) as erro:
+            return ajustes(erro=f"O código não foi enviado: {erro}.")
+        return RedirectResponse("/tela/ajustes?" + urlencode({"recado": f"Código enviado para {eu['email']}. Ele vale por {contas.VALE_MINUTOS} minutos.", "codigo": "1"}), status_code=303)
+
+    @router.post("/ui/conta/redefinir")
+    def redefinir_minha(pedido: Request, codigo: str = Form(""), nova: str = Form(""), con=Depends(obter_conexao)):
+        try:
+            contas.usar_codigo(con, contas.atual()["usuario"], codigo, nova, origem(pedido), pedido.cookies.get(contas.COOKIE) or "")
+        except ValueError as erro:
+            return RedirectResponse("/tela/ajustes?" + urlencode({"erro": f"A senha não foi trocada: {erro}.", "codigo": "1"}), status_code=303)
+        return ajustes("Senha trocada.")
+
+    @router.post("/ui/correio")
+    async def salvar_correio(pedido: Request):
+        so_admin()
+        so_local()
+        dados = dict(await pedido.form())
+        try:
+            novo = correio.montar(dados)
+            await run_in_threadpool(correio.mandar_teste, contas.atual()["email"] or novo["de"], novo)
+            correio.salvar(novo)
+        except (ValueError, RuntimeError) as erro:
+            return ajustes(erro=f"O e-mail não foi salvo: {erro}.")
+        return ajustes(f"E-mail salvo. O teste foi para {contas.atual()['email'] or novo['de']}.")
+
+    @router.post("/ui/correio/apagar")
+    def apagar_correio():
+        so_admin()
+        so_local()
+        correio.apagar()
+        return ajustes("Este e-mail não é mais usado.")
+
     @router.post("/ui/contas", response_class=HTMLResponse)
-    def nova_conta(nome: str = Form(""), usuario: str = Form(""), senha: str = Form(""), papel: str = Form(contas.TECNICO), con=Depends(obter_conexao)):
+    def nova_conta(nome: str = Form(""), email: str = Form(""), usuario: str = Form(""), senha: str = Form(""), papel: str = Form(contas.TECNICO), con=Depends(obter_conexao)):
         so_admin()
         try:
-            conta, codigo = contas.criar(con, nome, usuario, senha, papel)
+            conta = contas.criar(con, nome, usuario, senha, papel, correio.endereco(email))
         except ValueError as erro:
             return ajustes(erro=f"A conta não foi criada: {erro}.")
-        return pagina_codigo(conta, codigo, "/tela/ajustes#equipe")
+        return ajustes(f"Conta de {conta['nome']} criada.")
 
     @router.post("/ui/contas/{conta_id}/mudar")
     def mudar_conta(conta_id: int, papel: str | None = Form(None), ativa: str | None = Form(None), con=Depends(obter_conexao)):
@@ -249,18 +353,33 @@ def criar_rotas(obter_conexao):
             contas.trocar_senha(con, conta_id, nova)
         except ValueError as erro:
             return ajustes(erro=f"A senha não foi trocada: {erro}.")
-        return pagina_codigo(contas.buscar(con, conta_id), contas.novo_codigo(con, conta_id), "/tela/ajustes#equipe")
+        return ajustes("Senha provisória definida.")
+
+    @router.get("/tela/contas/{conta_id}/excluir", response_class=HTMLResponse)
+    def confirmar_exclusao(conta_id: int, con=Depends(obter_conexao)):
+        so_admin()
+        conta = contas.buscar(con, conta_id)
+        return pagina_excluir(conta) if conta else ajustes(erro="Essa conta não existe mais.")
+
+    @router.post("/ui/contas/{conta_id}/excluir")
+    def excluir_conta(conta_id: int, con=Depends(obter_conexao)):
+        so_admin()
+        try:
+            conta = contas.excluir(con, conta_id, contas.atual()["id"])
+        except ValueError as erro:
+            return ajustes(erro=f"A conta não foi excluída: {erro}.")
+        return ajustes(f"Conta de {conta['nome']} excluída.")
 
     @router.get("/tela/ajustes", response_class=HTMLResponse)
-    def tela_ajustes(recado: str = "", erro: str = "", con=Depends(obter_conexao)):
+    def tela_ajustes(recado: str = "", erro: str = "", codigo: str = "", con=Depends(obter_conexao)):
         eu = contas.atual()
         admin = eu["papel"] == contas.ADMIN
-        antes = _secao_conta(eu) + (_secao_equipe(eu, contas.listar(con)) if admin else "")
+        antes = _secao_conta(eu, bool(codigo)) + (_secao_equipe(eu, contas.listar(con)) if admin else "")
         if admin:
             antes += ("<section><h2>Tarefas que se repetem</h2><div><p>Chamados que abrem sozinhos, como a limpeza dos computadores a cada 3 meses.</p>"
                       "<a class='btn' href='/tela/tarefas'>Ver as tarefas</a></div></section>")
         if admin and contas.e_local():
-            antes += _secao_rede(config.carregar())
+            antes += _secao_correio() + _secao_rede(config.carregar())
         aviso = _aviso(_e(erro), True) if erro else _aviso(_e(recado)) if recado else ""
         return pagina_ajustes(bool(banco.listar(con)), aviso, antes, admin and contas.e_local())
 

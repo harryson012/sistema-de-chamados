@@ -3,14 +3,16 @@
 import json
 import sqlite3
 from datetime import date, datetime, timedelta
+from urllib.parse import unquote_plus
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import banco, categorias, contas, copias, pedidos, tarefas
+from app import banco, categorias, contas, copias, correio, pedidos, tarefas
 from app.main import app, conexao
 from app.programa import config
 from app.programa.servidor import Programa, programa
+from tests.smtp_falso import Servidor as Correio
 from tests.test_andamento import con, pedir  # noqa: F401
 from tests.test_api import abrir, cliente  # noqa: F401
 
@@ -36,7 +38,7 @@ def limpo(tmp_path):
 
 
 def primeira(n, **mudancas):
-    return n.post("/criar-conta", data={"nome": "Harry", "usuario": "Harry", "senha": SENHA, "repetir": SENHA, **mudancas})
+    return n.post("/criar-conta", data={"nome": "Harry", "usuario": "Harry", "email": "Harry@Empresa.com.br", "senha": SENHA, "repetir": SENHA, **mudancas})
 
 
 def test_nada_abre_sem_entrar(limpo):
@@ -56,8 +58,9 @@ def test_primeira_conta_e_so_uma(limpo):
     assert "diferentes" in primeira(n, repetir="outra").text
     for ruim in ("curta", "12345678", "harry"):
         assert primeira(n, senha=ruim, repetir=ruim).status_code == 400
+    assert "e-mail" in primeira(n, email="harry").text
     r = primeira(n)
-    assert r.status_code == 200 and "Guarde este código" in r.text
+    assert r.status_code == 303
     assert "HttpOnly" in r.headers["set-cookie"] and "samesite=lax" in r.headers["set-cookie"].lower()
     assert n.get("/").status_code == 200
     assert primeira(limpo(), usuario="invasor").status_code == 403
@@ -90,23 +93,87 @@ def test_muitas_tentativas_fazem_esperar(limpo):
     assert r.status_code == 429 and "Espere" in r.text
 
 
-def test_recuperar_com_o_codigo(limpo):
-    conta, codigo = contas.criar(limpo().con, "Harry", "harry", SENHA, contas.ADMIN)
-    antiga = limpo()
-    antiga.post("/entrar", data={"usuario": "harry", "senha": SENHA})
+def test_codigo_por_email(limpo):
+    caixa, chefe = Correio(), limpo()
+    primeira(chefe)
     n = limpo()
-    assert n.post("/recuperar", data={"usuario": "harry", "codigo": "AAAAA-AAAAA-AAAAA-AAAAA", "senha": "nova-senha-9"}).status_code == 401
-    r = n.post("/recuperar", data={"usuario": "harry", "codigo": codigo.lower().replace("-", " "), "senha": "nova-senha-9"})
-    assert r.status_code == 200 and codigo not in r.text and n.get("/").status_code == 200
-    assert antiga.get("/").status_code == 303
-    assert limpo().post("/recuperar", data={"usuario": "harry", "codigo": codigo, "senha": "outra-senha-9"}).status_code == 401  # vale uma vez
-    assert contas.conferir_acesso(n.con, "harry", "nova-senha-9")["id"] == conta["id"]
+    assert "ainda não foi configurado" in n.post("/recuperar", data={"usuario": "harry"}).text
+    caixa.aceita = False
+    assert "recusou" in unquote_plus(chefe.post("/ui/correio", data=caixa.dados()).headers["location"]) and not correio.configurado()
+    caixa.aceita = True
+    chefe.post("/ui/correio", data=caixa.dados())
+    assert caixa.caixa[-1][0] == ["harry@empresa.com.br"] and "senha-do-email" not in (config.pasta_dados() / correio.ARQUIVO).read_text() and "senha-do-email" not in chefe.get("/tela/ajustes").text
+    ninguem, dele = (n.post("/recuperar", data={"usuario": u}) for u in ("ninguem", "harry@empresa.com.br"))
+    assert ninguem.status_code == dele.status_code == 200 and ninguem.text.replace("ninguem", "x") == dele.text.replace("harry@empresa.com.br", "x")  # não conta se a conta existe
+    assert len(caixa.caixa) == 2
+    n.post("/recuperar", data={"usuario": "harry"})
+    assert len(caixa.caixa) == 2  # um por minuto
+    codigo = caixa.codigo()
+    assert codigo not in json.dumps([tuple(l) for l in n.con.execute("SELECT * FROM codigos")])
+    errado = f"{(int(codigo) + 1) % 10 ** 6:06d}"
+    assert n.post("/redefinir", data={"usuario": "harry", "codigo": errado, "senha": "nova-senha-9"}).status_code == 401
+    r = n.post("/redefinir", data={"usuario": "harry", "codigo": codigo, "senha": "nova-senha-9"})
+    assert r.status_code == 303 and n.get("/").status_code == 200 and chefe.get("/").status_code == 303
+    assert limpo().post("/redefinir", data={"usuario": "harry", "codigo": codigo, "senha": "outra-senha-9"}).status_code == 401  # vale uma vez
+    n.con.execute("DELETE FROM codigos")
+    assert "use o código" in unquote_plus(n.post("/ui/conta/senha", data={"atual": "nova-senha-9", "nova": "outra-senha-9"}).headers["location"])
+    n.post("/ui/conta/codigo")
+    assert "/ui/conta/redefinir" in n.get("/tela/ajustes?codigo=1").text
+    n.post("/ui/conta/redefinir", data={"codigo": caixa.codigo(), "nova": "outra-senha-9"})
+    assert n.get("/").status_code == 200 and contas.conferir_acesso(n.con, "harry", "outra-senha-9")
+
+
+def test_codigo_vence_e_aguenta_poucos_erros(limpo):
+    c = limpo().con
+    conta = contas.criar(c, "Harry", "harry", SENHA, contas.ADMIN, "harry@empresa.com.br")
+    for mudanca in ("vence_em = '2020-01-01'", "erros = 5"):
+        codigo = contas.preparar_codigo(c, conta["id"])
+        c.execute(f"UPDATE codigos SET {mudanca}")
+        with pytest.raises(ValueError, match="errado ou vencido"):
+            contas.usar_codigo(c, "harry", codigo, "nova-senha-9")
+        c.execute("DELETE FROM codigos")
+    for _ in range(contas.ENVIOS_POR_HORA):
+        contas.preparar_codigo(c, conta["id"])
+        c.execute("UPDATE codigos SET envios = REPLACE(envios, ?, ?)", (datetime.now().isoformat()[:16], (datetime.now() - timedelta(minutes=2)).isoformat()[:16]))
+    with pytest.raises(contas.MuitosCodigos):
+        contas.preparar_codigo(c, conta["id"])
+
+
+def test_banco_da_2_2_ganha_o_email_e_o_codigo_anotado_ainda_serve(tmp_path):
+    velho = sqlite3.connect(tmp_path / "velho.db")
+    velho.execute("CREATE TABLE contas (id INTEGER PRIMARY KEY AUTOINCREMENT, nome TEXT NOT NULL, usuario TEXT NOT NULL UNIQUE, senha TEXT NOT NULL, recuperacao TEXT NOT NULL DEFAULT '', papel TEXT NOT NULL, ativa INTEGER NOT NULL DEFAULT 1, criado_em TEXT NOT NULL)")
+    velho.execute("INSERT INTO contas (nome, usuario, senha, recuperacao, papel, criado_em) VALUES ('Harry', 'harry', ?, ?, 'admin', '2026-12-22')", (contas.proteger(SENHA), contas.proteger("ABCDEFGHJKMNPQRSTUVW")))
+    velho.commit()
+    velho.close()
+    c = banco.conectar(str(tmp_path / "velho.db"))
+    assert contas.conferir_acesso(c, "harry", SENHA)["email"] == ""
+    contas.usar_codigo(c, "harry", "abcde-fghjk-mnpqr-stuvw", "nova-senha-9")
+    with pytest.raises(ValueError):
+        contas.usar_codigo(c, "harry", "abcde-fghjk-mnpqr-stuvw", "outra-senha-9")
+    c.close()
+
+
+def test_excluir_conta(limpo):
+    chefe = limpo()
+    primeira(chefe)
+    chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "email": "bia@empresa.com.br", "senha": "senha-da-bia", "papel": "tecnico"})
+    bia = limpo()
+    bia.post("/entrar", data={"usuario": "bia@empresa.com.br", "senha": "senha-da-bia"})
+    bia.post("/ui/chamados", data={"titulo": "Sem rede", "descricao": "abc", "solicitante": "Ana"})
+    bia.post("/ui/chamados/1/atender")
+    assert bia.get("/tela/contas/1/excluir").status_code == bia.post("/ui/contas/1/excluir").status_code == bia.post("/ui/correio").status_code == 403
+    assert "Excluir a conta de Bia?" in chefe.get("/tela/contas/2/excluir").text
+    chefe.post("/ui/contas/1/excluir")
+    assert contas.buscar(chefe.con, 1)
+    chefe.post("/ui/contas/2/excluir")
+    assert not contas.buscar(chefe.con, 2) and bia.get("/").status_code == 303 and banco.buscar(chefe.con, 1)["tecnico"] == "Bia"
 
 
 def test_tecnico_atende_mas_nao_administra(limpo):
     chefe = limpo()
     primeira(chefe)
-    assert "Entregue este código a Bia" in chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "senha": "senha-da-bia", "papel": "tecnico"}).text
+    assert "erro=" in chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "senha": "senha-da-bia"}).headers["location"]  # sem e-mail
+    chefe.post("/ui/contas", data={"nome": "Bia", "usuario": "bia", "email": "bia@empresa.com.br", "senha": "senha-da-bia", "papel": "tecnico"})
     bia = limpo()
     bia.post("/entrar", data={"usuario": "bia", "senha": "senha-da-bia"})
     tela = bia.get("/tela/ajustes").text
@@ -175,7 +242,7 @@ def test_copia_nao_leva_contas_e_trazer_mantem_as_daqui(limpo, tmp_path, monkeyp
     banco.criar(outro, "Mouse", "quebrou", "Ana", "alta")
     copias.copiar(str(origem))
     copia = sqlite3.connect(copias.existentes()[0])
-    assert copia.execute("SELECT COUNT(*) FROM contas").fetchone()[0] == 0 and copia.execute("SELECT COUNT(*) FROM chamados").fetchone()[0] == 1
+    assert all(copia.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0 for t in contas.TABELAS) and copia.execute("SELECT COUNT(*) FROM chamados").fetchone()[0] == 1
     copia.close()
     outro.close()
     assert n.post("/programa/trazer-banco", content=origem.read_bytes()).json()["chamados"] == 1

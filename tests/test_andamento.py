@@ -148,7 +148,11 @@ def test_pedido_da_equipe_vira_chamado(con, tmp_path):
     velho = time.time() - 40 * 86400
     os.utime(arquivo, (velho, velho))
     pedidos.responder(con)
-    assert not [a for a in arquivo.parent.iterdir() if not a.name.startswith("contagem-")]
+    assert arquivo.is_file() and not arquivo.with_suffix(".png").exists()  # o print já está no chamado; o pedido fica para a pessoa ver e reabrir
+    velho -= 366 * 86400
+    os.utime(arquivo, (velho, velho))
+    pedidos.responder(con)
+    assert not [a for a in arquivo.parent.iterdir() if not a.name.startswith(("contagem-", "chamados-"))]
 
 
 def test_pedido_ruim_ou_de_outro_computador_e_ignorado(con, tmp_path):

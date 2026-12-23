@@ -23,7 +23,7 @@ import anyio.to_thread
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from .. import __version__, banco, contas, copias, estoque, feriados, maquinas, pedidos, prazos, problemas, tarefas
+from .. import __version__, banco, contas, copias, estoque, feriados, maquinas, pedidos, prazos, problemas, remoto, tarefas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
 from .fonte import WOFF2
@@ -34,10 +34,11 @@ ESPERA_ABRIR = 90   # segundos para a janela aparecer
 ESPERA_FECHAR = 8   # segundos sem janela até valer como fechada (trocar de página leva menos que isso)
 ESPERA_AVISO = 1    # segundos sem janela até avisar que o programa continua aberto
 ENTRE_TAREFAS = 20  # segundos entre uma olhada nos pedidos e no inventário e outra
+ENTRE_RECADOS = 2   # segundos entre uma olhada e outra no que o técnico pediu pelo Inventário: ele está esperando a resposta
 ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
 
 
-PUBLICOS = {"/entrar", "/recuperar", "/criar-conta", "/programa/identidade", "/programa/fonte.woff2", "/programa/vivo"}
+PUBLICOS = {"/entrar", "/recuperar", "/redefinir", "/criar-conta", "/programa/identidade", "/programa/fonte.woff2", "/programa/vivo"}
 # Pedidos dos programas deste computador, que não têm conta: o inventário manda as máquinas, e quem instala por cima fecha o programa aberto.
 SEM_CONTA_AQUI = {("PUT", "/maquinas"), ("POST", "/programa/sair")}
 SO_ADMIN = {"/programa/" + a for a in ("inicio", "instalar", "so-abrir", "copiar", "abrir-pasta", "trazer-banco", "rede", "sair")}
@@ -145,6 +146,7 @@ class Programa:
         self.mudancas = 0  # a janela aberta se atualiza quando este número anda
         self.erro_copia = ""
         self.ocupado_com_tarefas = threading.Lock()
+        self.ocupado_com_recados = threading.Lock()
         self.sem_janela_desde = time.monotonic()
         self.fim = threading.Event()
         self.bandeja = Bandeja(config.NOME, "SistemaDeChamadosRelogio", self.abrir_janela, self.fim.set)
@@ -178,11 +180,14 @@ class Programa:
         """Segura o programa aberto: até a janela fechar, ou até 'Sair' se ele fica ao lado do relógio."""
         if self.fica_no_relogio():
             self.bandeja.mostrar()
-        proxima_busca, proxima_tarefa = time.monotonic() + 60, time.monotonic() + 3
+        proxima_busca, proxima_tarefa, proximo_recado = time.monotonic() + 60, time.monotonic() + 3, time.monotonic() + 3
         while not self.fim.wait(1):
             if time.monotonic() > proxima_tarefa and not self.perguntar_instalar:
                 proxima_tarefa = time.monotonic() + ENTRE_TAREFAS
                 threading.Thread(target=self.fazer_tarefas, daemon=True).start()
+            if time.monotonic() > proximo_recado and not self.perguntar_instalar:
+                proximo_recado = time.monotonic() + ENTRE_RECADOS
+                threading.Thread(target=self.fazer_recados, daemon=True).start()
             if self.estado["fase"] in ("baixando", "pronto"):
                 continue
             self._avisar_que_continua()
@@ -237,6 +242,24 @@ class Programa:
             if len(avisos) > 3:
                 self.bandeja.avisar(f"E mais {len(avisos) - 3} avisos", "Abra o Sistema de Chamados para ver tudo.")
 
+    def fazer_recados(self):
+        """Fecha, edita e reabre o que os técnicos pediram pelo Inventário, e já devolve a lista nova."""
+        if not self.ocupado_com_recados.acquire(blocking=False):
+            return
+        try:
+            with closing(banco.conectar()) as con:
+                avisos = remoto.receber(con, depois=lambda: (pedidos.responder(con), remoto.publicar(con)))
+            if avisos:
+                self.mudancas += 1
+        except Exception:  # uma falha aqui não pode derrubar o programa
+            (config.pasta_dados() / "erro.log").write_text(traceback.format_exc(), encoding="utf-8")
+            avisos = []
+        finally:
+            self.ocupado_com_recados.release()
+        if config.carregar()["avisar"] == "sim":
+            for titulo, texto in avisos[:2]:
+                self.bandeja.avisar(titulo, texto)
+
     def _novidades_da_equipe(self, con):
         limite = int(config.carregar()["dias_sem_contato"])
         mudou = maquinas.sincronizar(con)
@@ -245,6 +268,8 @@ class Programa:
         avisos += [("Tarefa de hoje", c["titulo"]) for c in tarefas.abrir_as_de_hoje(con)]
         avisos += pedidos.avaliacoes(con)
         pedidos.responder(con)
+        remoto.publicar(con)
+        remoto.limpar()
         pedidos.contar_por_maquina(con)
         estoque.atualizar()
         fila = problemas.na_fila(banco.listar_maquinas(con), limite)

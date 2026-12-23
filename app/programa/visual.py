@@ -256,7 +256,6 @@ SCRIPT_ENTRAR = """
   document.querySelectorAll('[data-forca]').forEach(function (q) { el(q.dataset.forca).addEventListener('input', function () {
     var s = this.value, n = s.length < 8 ? 0 : Math.min(3, 1 + (s.length >= 12) + (/[a-z]/i.test(s) && /[^a-z]/i.test(s) && s.length >= 10)); q.dataset.nivel = s ? n : ''; q.querySelector('b').style.width = (s ? [12, 40, 72, 100][n] : 0) + '%'; q.querySelector('span').textContent = !s ? 'Use 8 caracteres ou mais' : ['Curta demais', 'Serve, mas pode ser maior', 'Boa', 'Forte'][n];
   }); });
-  if (el('copiar-codigo')) el('copiar-codigo').addEventListener('click', function () { var b = this; function mao() { getSelection().selectAllChildren(el('codigo')); b.textContent = 'Aperte Ctrl+C para copiar'; } if (!navigator.clipboard) return mao(); navigator.clipboard.writeText(el('codigo').textContent).then(function () { b.textContent = 'Copiado'; }, mao); });
 })();
 """
 

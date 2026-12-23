@@ -45,7 +45,11 @@ Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele apar
 
 ## Login e outros técnicos
 
-Na primeira vez, o programa pede para criar a conta do **administrador**, que cadastra as outras em **Ajustes > Contas da equipe**. O **técnico** abre, atende e fecha chamados; só o administrador muda ajustes, contas e tarefas. O programa pede o login toda vez que a janela abre; quem marca **Continuar conectado por 30 dias** entra direto. Cada conta tem um código de recuperação, mostrado uma vez, que troca a senha esquecida.
+Na primeira vez, o programa pede para criar a conta do **administrador**, que cadastra as outras em **Ajustes > Contas da equipe**. O **técnico** abre, atende e fecha chamados; só o administrador muda ajustes, contas e tarefas. O programa pede o login toda vez que a janela abre; quem marca **Continuar conectado por 30 dias** entra direto. O administrador também pode desativar ou **excluir** uma conta; o nome da pessoa continua nos chamados que ela atendeu.
+
+A senha muda com um **código de seis números enviado por e-mail**, que vale por 15 minutos. Para isso, cada pessoa cadastra o seu e-mail, e o administrador escolhe em **Ajustes > E-mail dos códigos** o endereço que envia. No Gmail, use uma [senha de app](https://myaccount.google.com/apppasswords). No Microsoft 365, a caixa precisa permitir SMTP autenticado, que a Microsoft está aposentando. Também serve o servidor da empresa. A senha desse e-mail é protegida pelo Windows e fica só neste computador. Se o Inventário de Máquinas deste computador já tem um e-mail configurado, ele vale para os dois.
+
+Enquanto não há e-mail configurado, a pessoa troca a senha digitando a atual, e um administrador pode definir uma senha provisória para quem esqueceu.
 
 Para outros técnicos usarem os mesmos chamados, ligue **Ajustes > Outros técnicos na rede** no computador que guarda os chamados. Os outros abrem o endereço mostrado ali pelo navegador e entram com a própria conta. Vem desligado. Antes de ligar, saiba que:
 
@@ -56,6 +60,16 @@ Para outros técnicos usarem os mesmos chamados, ligue **Ajustes > Outros técni
 - o login protege as telas e a API. Quem usa a mesma conta do Windows nesse computador ainda alcança o arquivo dos chamados.
 
 As senhas são guardadas embaralhadas (scrypt), cinco erros seguidos fazem esperar, e as cópias de segurança não levam as contas.
+
+## Chamados cuidados pelo Inventário
+
+Com o Inventário de Máquinas 2.3.0 ou mais novo na mesma pasta da equipe, os técnicos veem todos os chamados na aba **Chamados** de qualquer computador, e podem fechar, editar e reabrir dali. O programa deixa a lista em `pedidos/chamados-COMPUTADOR.json` (os que esperam e os fechados nos últimos 90 dias) e lê os pedidos de mudança na pasta `recados`:
+
+```json
+{"tipo": "chamado", "para": "COMPUTADOR", "chamado": 12, "acao": "fechar", "por": "Bia", "campos": {"solucao": "Cabo trocado"}}
+```
+
+`acao` pode ser `fechar`, `editar` ou `reabrir`. O arquivo termina em `.recado`, e a resposta, em `.feito`. **Quem consegue gravar na pasta da equipe consegue ler os chamados e criar esses recados sem passar pelo login**, então dê acesso à pasta só a quem precisa.
 
 ## Tarefas que se repetem e categorias
 
@@ -91,7 +105,7 @@ O programa lê a cada 20 segundos a pasta `pedidos`, dentro da pasta da equipe e
 {"solicitante": "Maria", "setor": "RH", "descricao": "A impressora não imprime", "urgente": false, "identidade": "código da máquina", "maquina": "PC-RH-01"}
 ```
 
-O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. Quem cria esses pedidos é o botão **Pedir ajuda** do Inventário de Máquinas 1.8.0 ou mais novo.
+O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. Quem cria esses pedidos é o Inventário de Máquinas 1.8.0 ou mais novo. A partir da 2.3.0, o campo `conta` diz de qual conta é o pedido, para a pessoa achá-lo em outro computador. O print sai da pasta 30 dias depois de o chamado fechar, e o pedido, um ano depois.
 
 Depois de fechado, quem pediu diz se resolveu e dá uma nota de 1 a 5 (Inventário 1.10.0 ou mais novo). Isso fica num arquivo ao lado, com o mesmo nome e final `.avaliacao`:
 
@@ -176,6 +190,8 @@ python -m pytest -v
 app/
   main.py        rotas da API e validação dos dados (FastAPI + Pydantic)
   contas.py      senhas, sessões e papéis
+  correio.py     envio do código de senha por e-mail
+  remoto.py      chamados cuidados pelo Inventário, na pasta da equipe
   acesso.py      telas de login, contas, Ajustes e tarefas
   prazos.py      quando cada chamado vence, sem folgas, feriados e tempo parado
   feriados.py    feriados nacionais e os escritos em Ajustes

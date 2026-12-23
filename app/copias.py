@@ -9,6 +9,7 @@ from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
 
+from . import contas
 from .programa import config
 
 QUANTAS = 30
@@ -61,7 +62,7 @@ def copiar(banco):
         try:
             with closing(sqlite3.connect(f"{Path(banco).resolve().as_uri()}?mode=ro", uri=True)) as origem, closing(sqlite3.connect(provisorio)) as copia:
                 origem.backup(copia)
-                for tabela in ("contas", "sessoes"):  # a pasta das cópias pode ser aberta a mais gente: as contas não vão
+                for tabela in contas.TABELAS:  # a pasta das cópias pode ser aberta a mais gente: as contas não vão
                     if copia.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (tabela,)).fetchone():
                         copia.execute(f"DELETE FROM {tabela}")
                 copia.commit()

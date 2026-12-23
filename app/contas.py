@@ -1,4 +1,4 @@
-"""Contas de quem atende: senha protegida com scrypt, sessão por cookie e código de recuperação.
+"""Contas de quem atende: senha protegida com scrypt, sessão por cookie e código de senha enviado por e-mail.
 
 A primeira conta criada é a do administrador, que cadastra os técnicos. Nenhuma senha, código ou
 sessão é guardada de forma que dê para ler de volta: só o resultado da conta matemática.
@@ -14,10 +14,14 @@ import time
 from contextvars import ContextVar
 from datetime import datetime, timedelta
 
+from . import correio
+
 ADMIN, TECNICO = "admin", "tecnico"
 PAPEIS = {ADMIN: "Administrador", TECNICO: "Técnico"}
 MINIMO_SENHA = 8
 DIAS_LEMBRADO, HORAS_SESSAO = 30, 12
+VALE_MINUTOS, MAXIMO_ERROS = 15, 5  # do código que vai por e-mail
+ENTRE_ENVIOS, ENVIOS_POR_HORA = 60, 5  # segundos entre um código e outro, por conta
 COOKIE = "chamados_sessao"
 OBVIAS = {"12345678", "123456789", "1234567890", "senha123", "password", "qwertyui", "11111111", "00000000", "admin123", "87654321"}
 
@@ -30,7 +34,15 @@ CREATE TABLE IF NOT EXISTS contas (
     recuperacao   TEXT NOT NULL DEFAULT '',
     papel         TEXT NOT NULL,
     ativa         INTEGER NOT NULL DEFAULT 1,
-    criado_em     TEXT NOT NULL
+    criado_em     TEXT NOT NULL,
+    email         TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS codigos (
+    conta         INTEGER PRIMARY KEY,
+    codigo        TEXT NOT NULL,
+    vence_em      TEXT NOT NULL,
+    erros         INTEGER NOT NULL DEFAULT 0,
+    envios        TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sessoes (
     codigo        TEXT PRIMARY KEY,
@@ -84,16 +96,6 @@ def validar_senha(senha, usuario=""):
         raise ValueError("essa senha é fácil de adivinhar. Escolha outra")
 
 
-def _novo_codigo():
-    """Vinte letras e números sem os que se confundem, em quatro grupos."""
-    letras = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(20))
-    return "-".join(letras[i:i + 5] for i in range(0, 20, 5))
-
-
-def _limpar_codigo(codigo):
-    return re.sub(r"[^A-Z0-9]", "", str(codigo).upper())
-
-
 # ---------- tentativas ----------
 
 class Tentativas:
@@ -129,6 +131,10 @@ class Bloqueado(ValueError):
     pass
 
 
+class MuitosCodigos(ValueError):
+    pass
+
+
 def _barrar(*chaves):
     falta = tentativas.espera(*chaves)
     if falta:
@@ -138,7 +144,7 @@ def _barrar(*chaves):
 # ---------- contas ----------
 
 def _limpa(linha):
-    return {k: linha[k] for k in ("id", "nome", "usuario", "papel", "ativa", "criado_em")} if linha else None
+    return {k: linha[k] for k in ("id", "nome", "usuario", "papel", "ativa", "criado_em", "email")} if linha else None
 
 
 def listar(conexao):
@@ -149,8 +155,13 @@ def tem_conta(conexao):
     return conexao.execute("SELECT 1 FROM contas LIMIT 1").fetchone() is not None
 
 
-def criar(conexao, nome, usuario, senha, papel=TECNICO):
-    """Devolve (conta, código de recuperação). O código aparece uma vez só."""
+def _livre(conexao, menos=0, **campos):
+    for campo, valor in campos.items():
+        if valor and conexao.execute("SELECT 1 FROM contas WHERE (usuario = ? OR email = ?) AND id <> ?", (valor, valor, menos)).fetchone():
+            raise ValueError("já existe uma conta com esse e-mail" if campo == "email" else "já existe uma conta com esse usuário")
+
+
+def criar(conexao, nome, usuario, senha, papel=TECNICO, email=""):
     nome, usuario = " ".join(str(nome).split())[:80], str(usuario).strip().lower()
     if len(nome) < 2:
         raise ValueError("escreva o nome")
@@ -159,13 +170,21 @@ def criar(conexao, nome, usuario, senha, papel=TECNICO):
     if papel not in PAPEIS:
         raise ValueError("escolha administrador ou técnico")
     validar_senha(senha, usuario)
-    if conexao.execute("SELECT 1 FROM contas WHERE usuario = ?", (usuario,)).fetchone():
-        raise ValueError("já existe uma conta com esse usuário")
-    codigo = _novo_codigo()
-    cursor = conexao.execute("INSERT INTO contas (nome, usuario, senha, recuperacao, papel, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-                             (nome, usuario, proteger(senha), proteger(_limpar_codigo(codigo)), papel, datetime.now().isoformat(timespec="seconds")))
+    email = correio.endereco(email) if email else ""
+    _livre(conexao, email=email, usuario=usuario)
+    cursor = conexao.execute("INSERT INTO contas (nome, usuario, senha, papel, criado_em, email) VALUES (?, ?, ?, ?, ?, ?)",
+                             (nome, usuario, proteger(senha), papel, datetime.now().isoformat(timespec="seconds"), email))
     conexao.commit()
-    return buscar(conexao, cursor.lastrowid), codigo
+    return buscar(conexao, cursor.lastrowid)
+
+
+def _ativa(conexao, quem):
+    """Por usuário ou por e-mail."""
+    return conexao.execute("SELECT * FROM contas WHERE (usuario = ? OR email = ?) AND ativa = 1", (quem, quem)).fetchone() if quem else None
+
+
+def _quem(texto):
+    return str(texto or "").strip().lower()[:120]
 
 
 def buscar(conexao, conta_id):
@@ -174,10 +193,10 @@ def buscar(conexao, conta_id):
 
 def conferir_acesso(conexao, usuario, senha, origem=""):
     """A conta, ou ValueError sem dizer se o errado foi o usuário ou a senha."""
-    usuario = str(usuario).strip().lower()[:80]
+    usuario = _quem(usuario)
     chaves = (f"u:{usuario}:{origem}", f"o:{origem}") if origem != "127.0.0.1" else (f"u:{usuario}:{origem}",)
     _barrar(*chaves)
-    linha = conexao.execute("SELECT * FROM contas WHERE usuario = ? AND ativa = 1", (usuario,)).fetchone()
+    linha = _ativa(conexao, usuario)
     if not confere(senha, linha["senha"] if linha else _FALSA) or not linha:
         tentativas.errou(*chaves)
         raise ValueError("usuário ou senha errados")
@@ -191,29 +210,94 @@ def trocar_senha(conexao, conta_id, nova, manter=""):
     if not conta:
         raise ValueError("essa conta não existe mais")
     validar_senha(nova, conta["usuario"])
-    conexao.execute("UPDATE contas SET senha = ? WHERE id = ?", (proteger(nova), conta_id))
+    conexao.execute("UPDATE contas SET senha = ?, recuperacao = '' WHERE id = ?", (proteger(nova), conta_id))
+    conexao.execute("DELETE FROM codigos WHERE conta = ?", (conta_id,))
     conexao.execute("DELETE FROM sessoes WHERE conta = ? AND codigo <> ?", (conta_id, _marca(manter) if manter else ""))
     conexao.commit()
 
 
-def recuperar(conexao, usuario, codigo, nova, origem=""):
-    """Usa o código de recuperação, que é trocado por outro. Devolve (conta, código novo)."""
-    usuario, chaves = str(usuario).strip().lower()[:80], (f"r:{str(usuario).strip().lower()[:80]}", f"r:{origem}")
-    _barrar(*chaves)
-    linha = conexao.execute("SELECT * FROM contas WHERE usuario = ? AND ativa = 1", (usuario,)).fetchone()
-    if not confere(_limpar_codigo(codigo), linha["recuperacao"] if linha else _FALSA) or not linha:
-        tentativas.errou(*chaves)
-        raise ValueError("usuário ou código de recuperação errado")
-    trocar_senha(conexao, linha["id"], nova)
-    tentativas.acertou(*chaves)
-    return _limpa(linha), novo_codigo(conexao, linha["id"])
+def mudar_email(conexao, conta_id, email):
+    email = correio.endereco(email)
+    _livre(conexao, conta_id, email=email)
+    conexao.execute("UPDATE contas SET email = ? WHERE id = ?", (email, conta_id))
+    conexao.commit()
 
 
-def novo_codigo(conexao, conta_id):
-    codigo = _novo_codigo()
-    conexao.execute("UPDATE contas SET recuperacao = ? WHERE id = ?", (proteger(_limpar_codigo(codigo)), conta_id))
+# ---------- código por e-mail ----------
+
+def preparar_codigo(conexao, conta_id):
+    """Seis números, que valem por alguns minutos. Só o último enviado serve."""
+    codigo, agora = f"{secrets.randbelow(10 ** 6):06d}", datetime.now()
+    antes = conexao.execute("SELECT envios FROM codigos WHERE conta = ?", (conta_id,)).fetchone()
+    envios = [e for e in (antes["envios"] if antes else "").split() if e > (agora - timedelta(hours=1)).isoformat()]
+    if envios and envios[-1] > (agora - timedelta(seconds=ENTRE_ENVIOS)).isoformat() or len(envios) >= ENVIOS_POR_HORA:
+        raise MuitosCodigos("um código acabou de ser enviado. Espere um pouco para pedir outro")
+    conexao.execute("INSERT OR REPLACE INTO codigos (conta, codigo, vence_em, erros, envios) VALUES (?, ?, ?, 0, ?)",
+                    (conta_id, proteger(codigo), (agora + timedelta(minutes=VALE_MINUTOS)).isoformat(), " ".join([*envios, agora.isoformat()])))
     conexao.commit()
     return codigo
+
+
+def enviar_codigo(conexao, quem):
+    """Manda o código para o e-mail da conta. Se ela não existe, não faz nada e não conta isso a ninguém."""
+    quem = _quem(quem)
+    if not quem:
+        raise ValueError("escreva o seu e-mail ou usuário")
+    if not correio.configurado():
+        raise RuntimeError("o envio de e-mail ainda não foi configurado. Peça ao administrador para trocar a sua senha")
+    conta = _ativa(conexao, quem)
+    if not conta or not conta["email"]:
+        return
+    try:
+        codigo = preparar_codigo(conexao, conta["id"])
+    except MuitosCodigos:
+        return  # o último ainda vale, e a tela já diz para esperar
+    correio.mandar_codigo(conta["email"], conta["nome"], codigo, VALE_MINUTOS)
+
+
+def usar_codigo(conexao, quem, codigo, nova, origem="", manter=""):
+    """Troca a senha com o código do e-mail. Cinco erros, e ele deixa de valer.
+
+    Quem ainda não cadastrou o e-mail pode usar, uma última vez, o código que anotou até a versão 2.2.0.
+    """
+    quem, antigo = _quem(quem), re.sub(r"[^A-Z0-9]", "", str(codigo or "").upper())
+    codigo, chaves = re.sub(r"\D", "", antigo), (f"r:{quem}", f"r:{origem}")
+    _barrar(*chaves)
+    conta = _ativa(conexao, quem)
+    if len(antigo) == 20 and conta and not conta["email"] and conta["recuperacao"]:
+        certo = confere(antigo, conta["recuperacao"])
+    else:
+        r = conexao.execute("SELECT * FROM codigos WHERE conta = ?", (conta["id"] if conta else 0,)).fetchone()
+        vale = bool(r) and r["vence_em"] > datetime.now().isoformat() and r["erros"] < MAXIMO_ERROS
+        certo = confere(codigo, r["codigo"] if vale else _FALSA) and vale
+        if vale and not certo:
+            conexao.execute("UPDATE codigos SET erros = erros + 1 WHERE conta = ?", (conta["id"],))
+            conexao.commit()
+    if not certo:
+        tentativas.errou(*chaves)
+        raise ValueError("código errado ou vencido. Confira o último e-mail, ou peça outro")
+    trocar_senha(conexao, conta["id"], nova, manter)
+    tentativas.acertou(*chaves)
+    return buscar(conexao, conta["id"])
+
+
+def _sobra_admin(conexao, conta_id):
+    if not conexao.execute("SELECT 1 FROM contas WHERE papel = 'admin' AND ativa = 1 AND id <> ?", (conta_id,)).fetchone():
+        raise ValueError("precisa sobrar pelo menos um administrador ativo")
+
+
+def excluir(conexao, conta_id, quem_pede):
+    """Apaga a conta de vez. O nome continua nos chamados que ela atendeu."""
+    if conta_id == quem_pede:
+        raise ValueError("você não pode excluir a sua própria conta. Peça a outro administrador")
+    conta = buscar(conexao, conta_id)
+    if not conta:
+        raise ValueError("essa conta não existe mais")
+    _sobra_admin(conexao, conta_id)
+    for tabela, coluna in (("sessoes", "conta"), ("codigos", "conta"), ("contas", "id")):
+        conexao.execute(f"DELETE FROM {tabela} WHERE {coluna} = ?", (conta_id,))
+    conexao.commit()
+    return conta
 
 
 def mudar(conexao, conta_id, papel=None, ativa=None):
@@ -222,9 +306,8 @@ def mudar(conexao, conta_id, papel=None, ativa=None):
     if not conta or (papel is not None and papel not in PAPEIS):
         raise ValueError("essa conta não existe mais")
     novo_papel, nova_ativa = papel or conta["papel"], conta["ativa"] if ativa is None else int(bool(ativa))
-    outros = conexao.execute("SELECT 1 FROM contas WHERE papel = 'admin' AND ativa = 1 AND id <> ?", (conta_id,)).fetchone()
-    if not outros and (novo_papel != ADMIN or not nova_ativa):
-        raise ValueError("precisa sobrar pelo menos um administrador ativo")
+    if novo_papel != ADMIN or not nova_ativa:
+        _sobra_admin(conexao, conta_id)
     conexao.execute("UPDATE contas SET papel = ?, ativa = ? WHERE id = ?", (novo_papel, nova_ativa, conta_id))
     if not nova_ativa:
         conexao.execute("DELETE FROM sessoes WHERE conta = ?", (conta_id,))
@@ -269,14 +352,17 @@ def esquecer_daqui(conexao):
 
 # ---------- cópias do banco ----------
 
+TABELAS = ("contas", "sessoes", "codigos")
+
+
 def guardar(conexao):
-    return [tuple(l) for l in conexao.execute("SELECT * FROM contas")], [tuple(l) for l in conexao.execute("SELECT * FROM sessoes")]
+    return [[dict(l) for l in conexao.execute(f"SELECT * FROM {t}")] for t in TABELAS]
 
 
 def devolver(conexao, guardadas):
     """Depois de trazer os chamados de outro arquivo, valem as contas deste computador."""
-    for tabela, linhas in zip(("contas", "sessoes"), guardadas):
+    for tabela, linhas in zip(TABELAS, guardadas):
         conexao.execute(f"DELETE FROM {tabela}")
         for linha in linhas:
-            conexao.execute(f"INSERT INTO {tabela} VALUES ({','.join('?' * len(linha))})", linha)
+            conexao.execute(f"INSERT INTO {tabela} ({', '.join(linha)}) VALUES ({', '.join('?' * len(linha))})", tuple(linha.values()))
     conexao.commit()

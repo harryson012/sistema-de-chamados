@@ -9,7 +9,7 @@ from app.main import app, conexao
 def cliente(tmp_path):
     con = banco.conectar(str(tmp_path / "teste.db"))
     app.dependency_overrides[conexao] = lambda: con
-    conta, _ = contas.criar(con, "Harry", "harry", "segredo-123", contas.ADMIN)
+    conta = contas.criar(con, "Harry", "harry", "segredo-123", contas.ADMIN)
     c = TestClient(app, base_url="http://127.0.0.1:8000")
     c.cookies.set(contas.COOKIE, contas.abrir_sessao(con, conta["id"]))
     yield c

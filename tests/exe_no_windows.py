@@ -29,6 +29,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 from app import __version__, banco  # noqa: E402
 from app.programa import atualizar, bandeja, instalar, janelas  # noqa: E402
+from tests.smtp_falso import Servidor as Correio  # noqa: E402
 
 TEMP = Path(tempfile.mkdtemp())
 AVISO = TEMP / "endereco.txt"
@@ -66,7 +67,7 @@ def esperar(teste, segundos, oque):
 
 cookies = http.cookiejar.CookieJar()
 navegador = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
-CONTA = {"usuario": "harry", "senha": "teste-do-windows"}
+CONTA = {"usuario": "harry", "email": "harry@empresa.com.br", "senha": "teste-do-windows"}
 
 
 def codigo_de(url, dados=None, cabecalhos=None):
@@ -156,7 +157,7 @@ assert exe.is_file() and all(a.is_file() for a in atalhos), atalhos
 assert valor(instalar.CHAVE_INICIO, instalar.VALOR) == f'"{exe}" --segundo-plano'
 assert valor(instalar.CHAVE_REMOVER, "DisplayName") == "Sistema de Chamados"
 assert codigo_de(url + "chamados")[0] == 401 and "Crie a conta do administrador" in codigo_de(url, None, {"Accept": "text/html"})[1]
-assert "Guarde este código" in pedir(url + "criar-conta", dict(CONTA, nome="Harry", repetir=CONTA["senha"]), formulario=True)
+assert "Chamado antigo" in pedir(url + "criar-conta", dict(CONTA, nome="Harry", repetir=CONTA["senha"]), formulario=True)
 assert codigo_de(url + "criar-conta", urllib.parse.urlencode(dict(CONTA, usuario="outro", nome="Outro", repetir=CONTA["senha"])).encode())[0] == 403
 assert codigo_de(url + "entrar", b"usuario=harry&senha=errada-123")[0] == 401
 basico = {"Authorization": "Basic " + base64.b64encode(f"{CONTA['usuario']}:{CONTA['senha']}".encode()).decode()}
@@ -181,12 +182,30 @@ try:
     time.sleep(5)
     # Os dois programas de verdade: o pedido sai de um, vira chamado no outro, e a resposta volta
     def no_inventario(acao, dados=None):
-        return json.load(urllib.request.urlopen(instalado + acao, json.dumps(dados or {}).encode(), timeout=60))
+        try:
+            return json.load(urllib.request.urlopen(instalado + acao, json.dumps(dados or {}).encode(), timeout=60))
+        except urllib.error.HTTPError as erro:
+            raise SystemExit(f"FALHOU: inventário {acao} {erro.code} {erro.read().decode()}") from None
+
+    chefe = dict(CONTA, nome="Harry", repetir=CONTA["senha"])
+    com_papeis = "codigo" not in no_inventario("criar", chefe)  # até a 2.2.0, criar a conta mostrava um código
+    if com_papeis:
+        no_inventario("cadastrar", {"nome": "Bia", "email": "bia@empresa.com.br", "setor": "Vendas", "senha": "senha-da-bia", "repetir": "senha-da-bia"})
     no_inventario("pedir", {"descricao": "Pedido enviado pelo inventário", "nome": "Bia", "setor": "Vendas"})
     do_pedido = esperar(lambda: next((c for c in pedir(url + "chamados") if c["solicitante"] == "Bia, Vendas"), None), 60, "o pedido do inventário não virou chamado")
     esperar(lambda: "A equipe recebeu" in no_inventario("pedidos")["lista"], 60, "a confirmação não voltou para o inventário")
-    pedir(url + f"chamados/{do_pedido['id']}/fechar", {"solucao": "Resolvido no teste"})
+    if com_papeis:  # o técnico fecha pelo Inventário, e a cliente vê a resposta
+        no_inventario("entrar", chefe)
+        esperar(lambda: "Pedido enviado" in no_inventario("fila")["lista"], 60, "a lista de chamados não chegou ao inventário")
+        alvo = {"id": str(do_pedido["id"]), "de": socket.gethostname()}
+        assert no_inventario("fila-editar", dict(alvo, titulo="Editado pelo inventário")) == no_inventario("fila-fechar", dict(alvo, solucao="Resolvido no teste")) == {"ok": True}
+        feito = pedir(url + f"chamados/{do_pedido['id']}")
+        assert (feito["titulo"], feito["status"], feito["tecnico"]) == ("Editado pelo inventário", "fechado", "Harry")
+        no_inventario("entrar", {"usuario": "bia@empresa.com.br", "senha": "senha-da-bia"})
+    else:
+        pedir(url + f"chamados/{do_pedido['id']}/fechar", {"solucao": "Resolvido no teste"})
     esperar(lambda: "Resolvido no teste" in no_inventario("pedidos")["lista"], 60, "a solução não voltou para o inventário")
+    print("COM PAPEIS", com_papeis)
     ok("pedido de ajuda entre os dois programas publicados")
     subprocess.run(["taskkill", "/f", "/im", "InventarioDeMaquinas.exe"], capture_output=True)
 except OSError as erro:
@@ -236,6 +255,28 @@ esperar(lambda: pedir(url + f"chamados/{pedido['id']}")["status"] == "aberto", 6
 assert pedido["categoria"] == "Impressora" and "Parou de novo" in pedir(url + f"?chamado={pedido['id']}")
 pedir(url + f"chamados/{pedido['id']}/fechar", {"solucao": "Impressora trocada"})
 ok("quem pediu disse que nao resolveu, e o chamado reabriu")
+
+# Um técnico cuida do chamado pelo Inventário, com um recado na pasta da equipe
+recados, eu_mesmo = INVENTARIO / "recados", socket.gethostname()
+recados.mkdir(exist_ok=True)
+for nome, acao, campos, situacao in (("r1", "reabrir", {"motivo": "voltou"}, "aberto"), ("r2", "fechar", {"solucao": "Feito de longe"}, "fechado")):
+    (recados / f"{nome}.recado").write_text(json.dumps({"tipo": "chamado", "para": eu_mesmo, "chamado": pedido["id"], "acao": acao, "por": "Bia", "campos": campos}), encoding="utf-8")
+    esperar((recados / f"{nome}.feito").is_file, 20, f"o recado {acao} não foi feito")
+    assert json.loads((recados / f"{nome}.feito").read_text(encoding="utf-8"))["erro"] == "" and pedir(url + f"chamados/{pedido['id']}")["status"] == situacao
+na_pasta = json.loads(next(arquivo.parent.glob("chamados-*.json")).read_text(encoding="utf-8"))
+assert na_pasta["de"] == eu_mesmo and any(c["id"] == pedido["id"] and c["solucao"] == "Feito de longe" for c in na_pasta["lista"])
+ok("um tecnico reabriu e fechou o chamado pelo inventario")
+
+# Código de senha por e-mail, com a senha do e-mail guardada pelo Windows
+caixa = Correio()
+assert "O teste foi para harry@empresa.com.br" in pedir(url + "ui/correio", caixa.dados(), formulario=True)
+guardado = json.loads((DADOS / "correio.json").read_text(encoding="utf-8"))["senha"]
+assert guardado.startswith("windows:") and "senha-do-email" not in guardado and base64.b64encode(b"senha-do-email").decode() not in guardado
+assert codigo_de(url + "recuperar", b"usuario=harry")[0] == 200 and caixa.caixa[-1][0] == ["harry@empresa.com.br"]
+assert "Chamado antigo" in pedir(url + "redefinir", {"usuario": "harry", "codigo": caixa.codigo(), "senha": CONTA["senha"]}, formulario=True)
+pedir(url + "ui/contas", {"nome": "Leo", "email": "leo@empresa.com.br", "usuario": "leo", "senha": "senha-do-leo", "papel": "tecnico"}, formulario=True)
+assert "Excluir a conta de Leo?" in pedir(url + "tela/contas/2/excluir") and "Conta de Leo excluída" in pedir(url + "ui/contas/2/excluir", {}, formulario=True)
+ok("codigo de senha por e-mail e conta excluida")
 
 # Prazo parado, peça do estoque e resumo do mês
 assert "Aguardando: Peça (SSD)" in pedir(url + "ui/chamados/1/pausar", {"motivo": "Peça", "detalhe": "SSD", "previsao": "2099-01-05"}, formulario=True)
