@@ -27,6 +27,10 @@ No quadro ou em **Máquinas**, um clique em **Abrir chamado** registra o chamado
 
 | Problema | Quando aparece | Prioridade |
 |---|---|---|
+| Disco com sinal de falha | o Windows informa que o disco está falhando | alta |
+| Antivírus desligado | nenhum antivírus está ligado | alta |
+| Windows sem atualizar | há mais de 60 dias sem atualização instalada | média |
+| Garantia perto de vencer | faltam 60 dias ou menos | baixa |
 | Disco cheio | o inventário avisa que o disco está quase cheio | média, ou alta a partir de 95% de uso |
 | Pouca memória | menos memória que o mínimo do inventário | média |
 | Driver com problema | dispositivo sem driver ou com erro | média |
@@ -49,7 +53,7 @@ O programa lê a cada 20 segundos a pasta `pedidos`, dentro da pasta da equipe e
 {"solicitante": "Maria", "setor": "RH", "descricao": "A impressora não imprime", "urgente": false, "identidade": "código da máquina", "maquina": "PC-RH-01"}
 ```
 
-O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. O botão que cria esses pedidos chega na próxima versão do Inventário de Máquinas.
+O pedido vira chamado, e o programa escreve no mesmo arquivo o campo `resposta`, com o número, a situação, quem atende e a solução. Quem cria esses pedidos é o botão **Pedir ajuda** do Inventário de Máquinas 1.8.0 ou mais novo.
 
 ## Por que este projeto
 
@@ -82,7 +86,7 @@ Regras: título com pelo menos 3 letras, prioridade `baixa`, `media` ou `alta`, 
 
 Baixe o **SistemaDeChamados.exe** na [última versão](https://github.com/harryson012/sistema-de-chamados/releases/latest), abra e clique em **Instalar**. Ele fica no Menu Iniciar, não precisa de administrador nem do Python, e pode ser removido em Configurações > Aplicativos.
 
-Ao fechar a janela, o programa continua ao lado do relógio. Clique no ícone para abrir de novo. Para sair de vez, clique com o botão direito no ícone e em **Sair**.
+Ao fechar a janela, o programa continua ao lado do relógio, e um aviso do Windows lembra disso toda vez. Clique no ícone para abrir de novo. Para sair de vez, clique com o botão direito no ícone e em **Sair**.
 
 Os chamados ficam em `%LOCALAPPDATA%\SistemaDeChamados\chamados.db`. Até a versão 1.2.0 esse arquivo ficava na pasta do .exe: se o programa novo for aberto nessa mesma pasta, ele copia os chamados sozinho. Se não, use **Ajustes > Escolher o arquivo .db**.
 

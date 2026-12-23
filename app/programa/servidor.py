@@ -26,6 +26,7 @@ IDENTIDADE = "sistema-de-chamados"
 LOCAIS = ("127.0.0.1", "localhost")
 ESPERA_ABRIR = 90   # segundos para a janela aparecer
 ESPERA_FECHAR = 8   # segundos sem janela até valer como fechada (trocar de página leva menos que isso)
+ESPERA_AVISO = 1    # segundos sem janela até avisar que o programa continua aberto
 ENTRE_TAREFAS = 20  # segundos entre uma olhada nos pedidos e no inventário e outra
 ENTRE_BUSCAS = 6 * 3600  # segundos entre uma procura de versão nova e outra
 
@@ -57,6 +58,7 @@ class Programa:
         self.estado = {"fase": "parado", "pct": 0, "mensagem": ""}
         self.trava = threading.Lock()
         self.janelas = 0
+        self.avisar_ao_fechar = False  # ligado quando a janela abre, para avisar uma vez a cada vez que ela fecha
         self.mudancas = 0  # a janela aberta se atualiza quando este número anda
         self.erro_copia = ""
         self.ocupado_com_tarefas = threading.Lock()
@@ -77,7 +79,7 @@ class Programa:
     def janela_abriu(self):
         with self.trava:
             self.janelas += 1
-            self.teve_janela = True
+            self.avisar_ao_fechar = True
 
     def janela_fechou(self):
         with self.trava:
@@ -99,11 +101,13 @@ class Programa:
             if time.monotonic() > proxima_tarefa and not self.perguntar_instalar:
                 proxima_tarefa = time.monotonic() + ENTRE_TAREFAS
                 threading.Thread(target=self.fazer_tarefas, daemon=True).start()
-            if not self.sem_janela() or self.estado["fase"] in ("baixando", "pronto"):
+            if self.estado["fase"] in ("baixando", "pronto"):
+                continue
+            self._avisar_que_continua()
+            if not self.sem_janela():
                 continue
             if not self.bandeja.visivel:
                 break
-            self._avisar_relogio()
             if time.monotonic() > proxima_busca:
                 proxima_busca = time.monotonic() + ENTRE_BUSCAS
                 self._atualizar_sozinho()
@@ -111,10 +115,13 @@ class Programa:
         janelas.fechar_anteriores()
         time.sleep(0.5)  # dá tempo de o ícone sumir
 
-    def _avisar_relogio(self):
-        if self.teve_janela and not config.carregar()["avisou_relogio"]:
-            config.salvar(avisou_relogio="sim")
-            self.bandeja.avisar("O Sistema de Chamados continua aberto",
+    def _avisar_que_continua(self):
+        """Toda vez que a pessoa fecha a janela. Trocar de tela também derruba a conexão, mas aí a janela continua lá."""
+        if (self.avisar_ao_fechar and self.bandeja.visivel and not self.janelas
+                and time.monotonic() - self.sem_janela_desde > ESPERA_AVISO and not janelas.abertas()):
+            self.avisar_ao_fechar = False
+            self.bandeja.avisar("O Sistema de Chamados ainda está aberto",
+                                "Ele continua aberto, minimizado aqui ao lado do relógio.\n"
                                 "Clique no ícone para abrir. Para sair de vez: botão direito no ícone > Sair.")
 
     # ---------- o que acontece sozinho ----------
@@ -262,7 +269,7 @@ def criar_rotas(obter_conexao):
 
     @rotas.get("/identidade")
     def identidade():
-        return {"programa": IDENTIDADE, "versao": __version__}
+        return {"programa": IDENTIDADE, "versao": __version__, "aviso": programa.bandeja.ultimo_aviso}
 
     @rotas.get("/fonte.woff2")
     def fonte():

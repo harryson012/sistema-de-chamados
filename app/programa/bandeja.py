@@ -17,6 +17,8 @@ class Bandeja:
     def __init__(self, nome, classe, abrir, sair):
         self.nome, self.classe, self.abrir, self.sair = nome, classe, abrir, sair
         self.visivel = False
+        self.ultimo_aviso = ""  # título do último aviso que o Windows aceitou
+        self._avisando = threading.Lock()
         self.janela = self._proc = None
         self._pronta = threading.Event()
 
@@ -37,9 +39,11 @@ class Bandeja:
     def avisar(self, titulo, texto):
         """Balão do Windows ao lado do relógio."""
         if self.visivel:
-            self._dados.uFlags = F_BALAO
-            self._dados.szInfoTitle, self._dados.szInfo, self._dados.dwInfoFlags = titulo[:63], texto[:255], 1
-            self._shell.Shell_NotifyIconW(MUDAR, ctypes.byref(self._dados))
+            with self._avisando:
+                self._dados.uFlags = F_BALAO
+                self._dados.szInfoTitle, self._dados.szInfo, self._dados.dwInfoFlags = titulo[:63], texto[:255], 1
+                if self._shell.Shell_NotifyIconW(MUDAR, ctypes.byref(self._dados)):
+                    self.ultimo_aviso = titulo
 
     def _rodar(self):
         try:

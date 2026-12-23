@@ -8,6 +8,14 @@ DISCO_URGENTE = 95  # % de uso a partir da qual o chamado sai com prioridade alt
 
 # (código, como o alerta começa, título, prioridade, o que fazer)
 REGRAS = (
+    ("disco_falha", r"sa[úu]de do disco", "disco com sinal de falha", "alta",
+     "copiar os arquivos importantes para outro lugar hoje e trocar o disco."),
+    ("antivirus", r"antiv[íi]rus", "antivírus desligado", "alta",
+     "abrir a Segurança do Windows nesta máquina e ligar a proteção contra vírus."),
+    ("windows", r"windows sem atualizar", "Windows sem atualizar", "media",
+     "abrir Configurações > Windows Update, instalar o que falta e reiniciar."),
+    ("garantia", r"garantia", "garantia perto de vencer", "baixa",
+     "testar a máquina e acionar o fabricante, se houver defeito, antes de a garantia vencer."),
     ("disco", r"disco\b", "disco cheio", "media",
      "limpar arquivos temporários e a lixeira, mover arquivos grandes ou trocar por um disco maior."),
     ("memoria", r"mem[óo]ria\b", "pouca memória", "media",

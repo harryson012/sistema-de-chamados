@@ -214,14 +214,17 @@ clicar_relogio()
 assert subprocess.run([str(exe)], env=SEM_TESTE, timeout=60).returncode == 0  # abrir de novo pelo atalho
 time.sleep(4)
 assert len(janelas.abertas()) == 1, "deveria só trazer a mesma janela"
+AINDA = "O Sistema de Chamados ainda está aberto"
+assert pedir(url + "programa/identidade")["aviso"] != AINDA, "avisou com a janela aberta"
+pedir(url + "programa/config", {"avisar": "nao"})  # só o aviso de fechar, para a conferência
 janelas.fechar_anteriores()
 esperar(lambda: not janelas.abertas(), 20, "a janela não fechou")
+esperar(lambda: pedir(url + "programa/identidade")["aviso"] == AINDA, 8, "não avisou que continua aberto")
 time.sleep(14)
 print("depois de fechar: icone", bool(achar_relogio()), "rodando", rodando(), "janelas", janelas.abertas())
 assert achar_relogio(), (DADOS / "erro.log").read_text(encoding="utf-8") if (DADOS / "erro.log").exists() else "sem erro.log"
 tela = pedir(url)
 assert "Chamado antigo" in tela, tela[tela.find("<main"):][:3000]
-assert json.loads((DADOS / "config.json").read_text(encoding="utf-8"))["avisou_relogio"] == "sim"
 ok("fechou a janela e continuou ao lado do relogio")
 clicar_relogio()
 esperar(lambda: len(janelas.abertas()) == 1, 40, "a janela não abriu de novo")

@@ -200,3 +200,31 @@ def test_banco_da_versao_1_5_ganha_as_tabelas_novas(tmp_path):
     banco.anotar(c, 1, "Harry", "ok")
     assert banco.listar(c)[0]["pedido"] is None and banco.anotacoes(c, 1)
     c.close()
+
+
+def test_avisa_toda_vez_que_a_janela_fecha(monkeypatch):
+    p, avisos, abertas = Programa(), [], []
+    p.bandeja.visivel = True
+    p.bandeja.avisar = lambda titulo, texto: avisos.append(titulo)
+    monkeypatch.setattr("app.programa.janelas.abertas", lambda: abertas)
+    monkeypatch.setattr("app.programa.servidor.ESPERA_AVISO", -1)
+    p._avisar_que_continua()
+    assert not avisos  # iniciou com o Windows, sem janela: não incomoda
+    for vez in (1, 2):
+        p.janela_abriu()
+        p._avisar_que_continua()
+        p.janela_fechou()
+        abertas.append(1)  # só trocou de tela
+        p._avisar_que_continua()
+        assert len(avisos) == vez - 1
+        abertas.clear()
+        p._avisar_que_continua()
+        p._avisar_que_continua()
+        assert len(avisos) == vez and "ainda está aberto" in avisos[-1]
+
+
+def test_problemas_novos_do_inventario(cliente, tmp_path):
+    gravar(tmp_path, dict(PC, alertas=["Saúde do disco: Samsung SSD 870 EVO com sinal de falha", "Antivírus desligado", "Windows sem atualizar há 74 dias", "Garantia vence em 42 dias"]))
+    cliente.post("/ui/maquinas/abrir", data={"maquina": "pc-abc123"})
+    c = cliente.get("/chamados/1").json()
+    assert set(c["problemas"]) == {"disco_falha", "antivirus", "windows", "garantia"} and c["prioridade"] == "alta" and "trocar o disco" in c["descricao"]
