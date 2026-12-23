@@ -62,7 +62,6 @@ class Programa:
         self.mudancas = 0  # a janela aberta se atualiza quando este número anda
         self.erro_copia = ""
         self.ocupado_com_tarefas = threading.Lock()
-        self.teve_janela = False
         self.sem_janela_desde = time.monotonic()
         self.fim = threading.Event()
         self.bandeja = Bandeja(config.NOME, "SistemaDeChamadosRelogio", self.abrir_janela, self.fim.set)
