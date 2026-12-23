@@ -252,6 +252,7 @@ AVISO.unlink()
 pedir(url + "programa/rede", {"ligar": False})
 assert novo_endereco() == url and not alcanca()
 ok("acesso pela rede: so ligado, so com login, e desliga")
+assert json.loads(next(arquivo.parent.glob("contagem-*.json")).read_text(encoding="utf-8"))["maquinas"][eu["identidade"]] >= 1
 planilha = navegador.open(url + "tela/relatorio.xlsx").read()
 assert planilha[:2] == b"PK" and len(planilha) > 5000
 copia = esperar(lambda: list((DADOS / "copias").glob("chamados-*.db")), 40, "não fez a cópia do dia")

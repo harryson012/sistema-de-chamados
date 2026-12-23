@@ -82,7 +82,7 @@ Depois de fechado, quem pediu diz se resolveu e dá uma nota de 1 a 5 (Inventár
 {"resolvido": false, "nota": 2, "comentario": "Parou de novo", "quando": "2026-12-22T10:00:00"}
 ```
 
-Se não resolveu, o chamado reabre com o comentário nas anotações.
+Se não resolveu, o chamado reabre com o comentário nas anotações. O programa também deixa nessa pasta quantos chamados cada máquina teve em 12 meses, para o Inventário dizer quais vale a pena trocar.
 
 ## Por que este projeto
 

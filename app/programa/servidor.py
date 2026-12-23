@@ -231,6 +231,7 @@ class Programa:
         avisos += [("Tarefa de hoje", c["titulo"]) for c in tarefas.abrir_as_de_hoje(con)]
         avisos += pedidos.avaliacoes(con)
         pedidos.responder(con)
+        pedidos.contar_por_maquina(con)
         fila = problemas.na_fila(banco.listar_maquinas(con), limite)
         agora = {f"{m['identidade']}|{p['codigo']}": (m, p) for m, novos in fila for p in novos}
         arquivo = config.pasta_dados() / "avisados.json"

@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
@@ -135,6 +136,30 @@ def avaliacoes(conexao):
             banco.reabrir(conexao, c["id"], c["solicitante"])
             avisos.append(("Chamado reaberto", f"{c['solicitante']} disse que não foi resolvido: {c['titulo']}"))
     return avisos
+
+
+def contar_por_maquina(conexao, hoje=None):
+    """Deixa ao lado dos pedidos quantos chamados cada máquina teve em um ano. O Inventário usa para dizer quando trocar."""
+    onde = pasta()
+    if not onde.parent.is_dir():
+        return
+    desde = ((hoje or datetime.now()) - timedelta(days=365)).isoformat(timespec="seconds")
+    contagem = {}
+    for c in banco.listar(conexao):
+        if c["maquina"] and not c["tarefa"] and c["aberto_em"] >= desde:
+            contagem[c["maquina"]] = contagem.get(c["maquina"], 0) + 1
+    arquivo = onde / f"contagem-{re.sub(r'[^A-Za-z0-9-]', '-', socket.gethostname())[:60]}.json"
+    novo = json.dumps({"maquinas": contagem}, ensure_ascii=False, sort_keys=True)
+    try:
+        if not arquivo.is_file() and not contagem:
+            return
+        if not arquivo.is_file() or arquivo.read_text(encoding="utf-8") != novo:
+            onde.mkdir(exist_ok=True)
+            provisorio = arquivo.with_suffix(f".{os.getpid()}.tmp")
+            provisorio.write_text(novo, encoding="utf-8")
+            provisorio.replace(arquivo)
+    except OSError:
+        pass  # rede fora do ar: tenta de novo na próxima vez
 
 
 def _resposta(c):

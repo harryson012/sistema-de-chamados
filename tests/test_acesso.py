@@ -235,3 +235,14 @@ def test_nota_de_quem_pediu(con, tmp_path):
     avaliar(nota=99)
     pedidos.avaliacoes(con)
     assert banco.buscar(con, c["id"])["nota"] == 5
+
+
+def test_conta_chamados_por_maquina(con, tmp_path):
+    pedir(tmp_path)
+    for _ in range(2):
+        banco.criar(con, "Mouse", "quebrou", "Ana", "alta", maquina="pc-1")
+    banco.criar(con, "Velho", "x", "Ana", "alta", maquina="pc-1")
+    con.execute("UPDATE chamados SET aberto_em = '2020-01-01T10:00:00' WHERE titulo = 'Velho'")
+    pedidos.contar_por_maquina(con)
+    arquivo, = pedidos.pasta().glob("contagem-*.json")
+    assert json.loads(arquivo.read_text(encoding="utf-8")) == {"maquinas": {"pc-1": 2}}
