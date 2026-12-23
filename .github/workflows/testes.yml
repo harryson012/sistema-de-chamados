@@ -5,7 +5,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   testes:
@@ -27,11 +27,3 @@ jobs:
           python ferramentas/dados_do_exe.py
           pyinstaller --onefile --noconsole --icon docs/icone.ico --version-file dados_do_exe.txt --name SistemaDeChamados executavel.py
           python tests/exe_no_windows.py
-      # O .exe do ramo de teste vai para um rascunho, que só o dono do repositório vê. Não vira versão publicada.
-      - if: runner.os == 'Windows' && github.ref_name == 'redesign'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view teste-redesign -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create teste-redesign -R "$GITHUB_REPOSITORY" --draft --prerelease --target redesign --title "Teste do redesenho" --notes "Rascunho para avaliar o visual novo."
-          gh release upload teste-redesign dist/SistemaDeChamados.exe --clobber -R "$GITHUB_REPOSITORY"

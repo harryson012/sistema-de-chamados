@@ -246,3 +246,13 @@ def test_conta_chamados_por_maquina(con, tmp_path):
     pedidos.contar_por_maquina(con)
     arquivo, = pedidos.pasta().glob("contagem-*.json")
     assert json.loads(arquivo.read_text(encoding="utf-8")) == {"maquinas": {"pc-1": 2}}
+
+
+def test_ano_da_tarefa_marca_cada_data():
+    from datetime import date
+
+    from app.acesso import _ano_da_tarefa
+    tarefa = {"proxima": "2027-01-31", "cada": 1, "unidade": "mes", "dia": 31}
+    ano = _ano_da_tarefa(tarefa, date(2026, 12, 23))
+    assert ano.count("<i ") == 11 and "28/02/2027" in ano and "31/03/2027" in ano  # fevereiro não tem dia 31
+    assert "Repete o ano todo" in _ano_da_tarefa({"proxima": "2026-12-24", "cada": 1, "unidade": "dia", "dia": 24}, date(2026, 12, 23))

@@ -9,6 +9,17 @@ O Sistema de Chamados trata de **tempo e fila**. Toda decisão visual parte daí
 - **Fila e ficha lado a lado.** Escolher um chamado não tira a fila da tela. As duas rolam separadas.
 - **Um azul só.** A cor escolhida pela pessoa marca a ação principal, a tela atual e o prazo. Vermelho é só atraso e prioridade alta.
 
+## Uma organização por tela
+
+| Tela | O que organiza |
+|---|---|
+| Quadro | a hora em que cada chamado vence |
+| Fechados | o dia em que fechou, com o resultado ao lado: tempo, prazo, nota, categorias |
+| Máquinas | o que falta fazer em cada uma: na fila, com chamado, sem pendência |
+| Tarefas | os doze meses à frente, uma marca por data |
+| Busca | o tipo do que foi achado, com o termo marcado |
+| Ajustes | um índice que acompanha a rolagem |
+
 ## Sinais (`app/programa/estilo.py`, bloco SINAIS)
 
 | Grupo | Valores |
@@ -35,7 +46,8 @@ Tudo corre **na horizontal** e para sem balançar.
 | Troca de tela | 240 ms, com View Transitions entre páginas |
 | Gaveta e janelas | 240 ms |
 | Linhas e bilhetes | 360 ms, 40 a 60 ms entre um e outro |
-| Régua e prazo | 700 ms |
+| Régua, prazo e colunas | 700 ms |
+| Anel do prazo | 900 ms |
 | Avisos | 300 ms, pela direita |
 
 A sequência de entrada só acontece na primeira vez que a tela aparece. Quando a fila se atualiza sozinha, nada se mexe. `prefers-reduced-motion` desliga tudo.

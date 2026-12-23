@@ -8,15 +8,18 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ![Tela do sistema de chamados](docs/tela.png)
 
+![Chamados fechados](docs/fechados.png)
+
 ![Máquinas recebidas do inventário](docs/maquinas.png)
 
 ## A tela
 
-- **Quadro:** o chamado mais urgente fica em destaque, com o tempo de espera, o que fazer e os botões **Atender** e **Fechar chamado**. Os outros vêm abaixo, e a fila de problemas das máquinas fica ao lado.
+- **Quadro:** no alto, a linha do dia mostra cada chamado na hora em que vence. Abaixo, a fila de um lado e a ficha do chamado do outro, com o tempo de espera, o prazo, o que fazer e os botões **Atender** e **Fechar chamado**.
 - **Andamento:** anote o que está acontecendo e anexe um print (Ctrl+V funciona), corrija um chamado aberto errado e reabra um que foi fechado. A solução anterior fica nas anotações.
-- **Fechados:** o que foi feito em cada chamado, quem atendeu e quanto tempo levou. **Baixar em Excel** gera o relatório do mês, com resumo, chamados e as máquinas que mais dão trabalho.
-- **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um.
-- **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento.
+- **Fechados:** quantos fecharam por dia, quanto ficou no prazo, a nota média e, dia a dia, o que foi feito, por quem e em quanto tempo. **Exportar em Excel** gera o relatório do mês, com resumo, chamados e as máquinas que mais dão trabalho.
+- **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um, separados em na fila, com chamado aberto e sem pendência.
+- **Tarefas:** o que se repete, com as datas dos próximos doze meses.
+- **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento, e marca onde achou. **Ctrl+K** leva ao campo.
 - **Ajustes:** contas da equipe, tarefas que se repetem, categorias, prazos, cor e modo claro ou escuro, início com o Windows, ícone e avisos ao lado do relógio, atualização sozinha e pasta da cópia de segurança.
 
 ## Chamado pronto a partir do inventário
@@ -52,7 +55,7 @@ As senhas são guardadas embaralhadas (scrypt), cinco erros seguidos fazem esper
 
 ## Tarefas que se repetem e categorias
 
-Em **Ajustes > Tarefas que se repetem**, marque o que precisa ser feito a cada tantos dias, semanas ou meses. No dia, o chamado abre sozinho; se o da vez anterior ainda está aberto, não abre outro.
+Em **Tarefas**, marque o que precisa ser feito a cada tantos dias, semanas ou meses. No dia, o chamado abre sozinho; se o da vez anterior ainda está aberto, não abre outro.
 
 Cada chamado tem uma categoria, escolhida por quem abre ou adivinhada pelo título e pela descrição. **Fechados** mostra quantos chamados cada uma teve, e o Excel também.
 
@@ -167,7 +170,7 @@ app/
   problemas.py   transforma os alertas em chamados: título, prioridade e o que fazer
   banco.py       comandos SQL no SQLite
   relatorio.py   cálculo dos números do relatório
-  programa/      instalação, atualização, janela, ícone ao lado do relógio, ajustes e visual
+  programa/      instalação, atualização, janela, ícone ao lado do relógio, ajustes e visual (guia em docs/DESIGN.md)
 tests/           testes com pytest; cada teste usa um banco temporário
 executavel.py    ponto de entrada do .exe (PyInstaller)
 ```
