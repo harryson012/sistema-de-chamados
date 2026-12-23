@@ -48,6 +48,8 @@ button, input, select, textarea { font:inherit; color:inherit; } button { cursor
 .extras { display:flex; flex-wrap:wrap; gap:4px 24px; } .extras a { padding:6px 0; color:var(--acao-texto); font-weight:600; } .foco label .suave { font-weight:400; } .foco input[type=file] { padding:7px 10px; }
 .foco dd .anotacoes li { white-space:pre-wrap; max-width:70ch; } .anotacoes span { display:block; } .prints { display:flex; flex-wrap:wrap; gap:8px; } .prints a { display:block; } .prints img { display:block; width:128px; height:80px; object-fit:cover; object-position:top; border-radius:6px; border:1px solid var(--linha); background:var(--fundo); }
 
+.solucoes { display:grid; gap:8px; } .solucoes b { font-weight:600; } .solucao { padding:12px 14px; border:1px solid var(--contorno); border-radius:8px; background:var(--fundo); text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; } .solucao:hover { border-color:var(--acao-texto); } .solucao span { display:block; }
+
 .linhas > h2 { padding-bottom:8px; } .item { position:relative; display:flex; align-items:center; gap:16px; min-height:77px; padding:12px 0; border-top:1px solid var(--linha); } .linhas > .item:last-child { border-bottom:1px solid var(--linha); }
 .item > time, .item > .quanto { flex:0 0 112px; font-size:24px; line-height:30px; font-weight:600; white-space:nowrap; } .quanto small { display:block; font-size:15px; line-height:22px; font-weight:400; color:var(--suave); }
 .item > div { flex:1; min-width:0; overflow-wrap:anywhere; } .item h3 a { text-decoration:none; } .item h3 a::after { content:""; position:absolute; inset:0; } .item h3 a:hover { text-decoration:underline; } .item form, .item > .btn { position:relative; flex:none; } .item > .quando { flex:0 0 170px; }
@@ -138,6 +140,7 @@ SCRIPT = """
   if (el('d-novidades')) el('d-novidades').showModal();
   // Um clique só em cada botão de enviar
   document.querySelectorAll('form:not([data-baixa])').forEach(function (f) { f.addEventListener('submit', function () { enviando = true; setTimeout(function () { f.querySelectorAll('button').forEach(function (b) { b.disabled = true; }); }); }); });
+  document.querySelectorAll('.solucao').forEach(function (b) { b.addEventListener('click', function () { var t = document.querySelector('textarea[name=solucao]'); t.value = b.dataset.solucao; t.focus(); }); });
   addEventListener('keydown', function (e) { var x = document.querySelector('.gaveta .fechar'); if (e.key === 'Escape' && x && !document.querySelector('dialog[open]')) x.click(); });
   var tecnico = el('tecnico'); if (tecnico && !tecnico.value) try { tecnico.value = localStorage.getItem('tecnico') || ''; } catch (e) {}
   var chegou = document.querySelector('.chegou'); if (chegou) chegou.scrollIntoView({ block: 'nearest' });
@@ -248,6 +251,7 @@ SCRIPT_AJUSTES = """
   el('modo').addEventListener('change', function () { chamar('config', { modo: this.value }).then(function () { location.reload(); }); });
   el('tecnico-padrao').addEventListener('change', function () { salvar({ tecnico: this.value.trim() }, 'r-tecnico'); });
   el('dias').addEventListener('change', function () { salvar({ dias_sem_contato: this.value }, 'r-dias'); });
+  document.querySelectorAll('.prazo').forEach(function (c) { c.addEventListener('change', function () { var d = {}; d[c.dataset.chave] = c.value; salvar(d, 'r-prazo'); }); });
   el('relogio').addEventListener('change', function () { salvar({ relogio: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
   el('atualizar-sozinho').addEventListener('change', function () { salvar({ atualizar_sozinho: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });
   el('avisar').addEventListener('change', function () { salvar({ avisar: this.checked ? 'sim' : 'nao' }, 'r-inicio'); });

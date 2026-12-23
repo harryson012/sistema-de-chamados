@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS chamados (
     fechado_em    TEXT,
     maquina       TEXT,
     problemas     TEXT,
-    pedido        TEXT
+    pedido        TEXT,
+    reaberto_em   TEXT
 );
 CREATE TABLE IF NOT EXISTS anotacoes (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,7 +65,7 @@ MAXIMO_ANEXO = 10_000_000  # bytes
 # Só imagens, reconhecidas pelo conteúdo e não pelo nome: é o que a tela pode mostrar sem risco.
 IMAGENS = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
 # Colunas criadas depois da primeira versão: bancos antigos ganham sem perder os chamados.
-COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"), ("chamados", "pedido", "TEXT"),
+COLUNAS_NOVAS = (("chamados", "maquina", "TEXT"), ("chamados", "problemas", "TEXT"), ("chamados", "pedido", "TEXT"), ("chamados", "reaberto_em", "TEXT"),
                  ("maquinas", "automatica", "INTEGER NOT NULL DEFAULT 0"), ("maquinas", "na_lista", "INTEGER NOT NULL DEFAULT 1"))
 
 
@@ -163,7 +164,7 @@ def reabrir(conexao, chamado_id, autor):
     """Volta para a fila de abertos. A solução anterior fica registrada nas anotações."""
     c = buscar(conexao, chamado_id)
     anotar(conexao, chamado_id, autor or "Sistema", f"Chamado reaberto. Solução anterior: {c['solucao']}")
-    conexao.execute("UPDATE chamados SET status = 'aberto', tecnico = NULL, solucao = NULL, atendido_em = NULL, fechado_em = NULL WHERE id = ?", (chamado_id,))
+    conexao.execute("UPDATE chamados SET status = 'aberto', tecnico = NULL, solucao = NULL, atendido_em = NULL, fechado_em = NULL, reaberto_em = ? WHERE id = ?", (agora(), chamado_id))
     conexao.commit()
     return buscar(conexao, chamado_id)
 

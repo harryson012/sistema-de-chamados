@@ -40,6 +40,12 @@ Máquina com chamado aberto sai da fila. Se surgir outro problema nela, ele apar
 
 O sistema não tem login e por isso só atende o próprio computador.
 
+## Prazo e soluções prontas
+
+Cada prioridade tem um prazo em horas: 4 para alta, 24 para média e 72 para baixa. Sábado e domingo não contam, e dá para mudar tudo em **Ajustes**. O programa avisa ao lado do relógio uma hora antes de vencer e quando atrasa. Chamado reaberto recomeça o prazo.
+
+Ao fechar um chamado, aparecem até três soluções que já resolveram chamados parecidos, pelas palavras e pelos problemas da máquina. Um clique preenche o texto.
+
 ## Cópia de segurança
 
 Uma vez por dia o programa copia todos os chamados, com anotações e prints, e guarda as últimas 30 cópias. Elas começam na pasta de dados do próprio computador: em **Ajustes**, escolha uma pasta da rede, do OneDrive ou de um pendrive. Para restaurar em outro computador, instale o programa e use **Ajustes > Escolher o arquivo .db** antes de abrir o primeiro chamado.

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from .. import __version__, banco, copias, maquinas, pedidos, problemas
+from .. import __version__, banco, copias, maquinas, pedidos, prazos, problemas
 from . import atualizar, config, instalar, janelas
 from .bandeja import Bandeja
 from .fonte import WOFF2
@@ -157,10 +157,14 @@ class Programa:
         fila = problemas.na_fila(banco.listar_maquinas(con), limite)
         agora = {f"{m['identidade']}|{p['codigo']}": (m, p) for m, novos in fila for p in novos}
         arquivo = config.pasta_dados() / "avisados.json"
-        antes = config.ler_json(arquivo).get("fila")
-        if antes is None or set(antes) != set(agora):
-            config.gravar_json(arquivo, {"fila": sorted(agora)})
+        salvo = config.ler_json(arquivo)
+        antes, prazos_antes = salvo.get("fila"), salvo.get("prazos")
+        vencendo = self._prazos(con)
+        if antes is None or set(antes) != set(agora) or prazos_antes != vencendo["marcas"]:
+            config.gravar_json(arquivo, {"fila": sorted(agora), "prazos": vencendo["marcas"]})
             mudou = True
+        if prazos_antes is not None:  # na primeira vez, todo chamado antigo seria aviso
+            avisos += [texto for marca, texto in vencendo["avisos"].items() if marca not in prazos_antes]
         if antes is not None:  # na primeira vez, a fila inteira seria novidade
             novos = [agora[k] for k in agora if k not in antes]
             nomes = {m["identidade"]: m["nome"] or m["modelo"] for m, _ in novos}
@@ -171,6 +175,18 @@ class Programa:
         if avisos or mudou:
             self.mudancas += 1
         return avisos
+
+    @staticmethod
+    def _prazos(con):
+        """O que está perto de vencer ou já venceu. A marca leva a hora do vencimento: mudou o prazo, avisa de novo."""
+        ajustes, avisos = config.carregar(), {}
+        for c in banco.listar(con):
+            como = prazos.situacao(c, ajustes) if c["status"] != "fechado" else ""
+            if como in ("perto", "atrasado"):
+                fim = prazos.vence(c, ajustes)
+                titulo = "Chamado atrasado" if como == "atrasado" else f"Chamado vence às {fim:%H:%M}"
+                avisos[f"{c['id']}|{como}|{fim:%Y-%m-%dT%H:%M}"] = (titulo, f"{c['titulo']}\nChamado {c['id']}, {c['solicitante']}")
+        return {"marcas": sorted(avisos), "avisos": avisos}
 
     def copiar_agora(self, dados):
         if "pasta" in dados:
@@ -221,7 +237,7 @@ class Programa:
     # ---------- ajustes e instalação ----------
 
     def mudar_config(self, dados):
-        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico", "avisar")}
+        aceitos = {k: str(v) for k, v in dados.items() if k in ("cor", "modo", "relogio", "atualizar_sozinho", "dias_sem_contato", "tecnico", "avisar", "prazo_alta", "prazo_media", "prazo_baixa")}
         novo = config.salvar(**aceitos)
         if "relogio" in aceitos and instalar.no_exe():
             self.bandeja.mostrar() if self.fica_no_relogio() else self.bandeja.esconder()

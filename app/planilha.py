@@ -9,6 +9,8 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from . import prazos
+from .programa import config
 from .relatorio import minutos_entre
 
 MESES = "Janeiro Fevereiro Março Abril Maio Junho Julho Agosto Setembro Outubro Novembro Dezembro".split()
@@ -61,6 +63,7 @@ def gerar(chamados, nomes, mes=""):
     """Devolve o .xlsx em bytes. 'nomes' leva do código da máquina ao nome dela; sem 'mes', entra tudo."""
     def no_mes(data):
         return bool(data) and data.startswith(mes)
+    ajustes = config.carregar()
     do_mes = [c for c in chamados if no_mes(c["aberto_em"]) or no_mes(c["fechado_em"])]
     abertos = [c for c in do_mes if no_mes(c["aberto_em"])]
     fechados = [c for c in do_mes if no_mes(c["fechado_em"])]
@@ -73,6 +76,7 @@ def gerar(chamados, nomes, mes=""):
     resumo.title = "Resumo"
     linhas = [["Relatório de chamados", nome_do_mes(mes) if mes else "Todo o período"], [],
               ["Chamados abertos", len(abertos)], ["Chamados fechados", len(fechados)],
+              ["Fechados no prazo", sum(prazos.situacao(c, ajustes) == "no prazo" for c in fechados)],
               ["Ainda sem fechar", sum(c["status"] != "fechado" for c in do_mes)],
               ["Tempo médio até resolver (horas)", _media([_horas(c) for c in fechados])], [], ["Abertos por prioridade"]]
     por_prioridade = Counter(c["prioridade"] for c in abertos)
@@ -86,10 +90,10 @@ def gerar(chamados, nomes, mes=""):
     def quando(iso):
         return datetime.fromisoformat(iso) if iso else None
     _escrever(livro.create_sheet("Chamados"), [
-        ["Número", "Título", "Situação", "Prioridade", "Solicitante", "Máquina", "Técnico", "Aberto em", "Fechado em", "Horas até resolver", "Descrição", "O que foi feito"],
+        ["Número", "Título", "Situação", "Prioridade", "Solicitante", "Máquina", "Técnico", "Aberto em", "Fechado em", "Horas até resolver", "Prazo", "No prazo", "Descrição", "O que foi feito"],
         *([c["id"], c["titulo"], SITUACAO[c["status"]], PRIORIDADE.get(c["prioridade"], c["prioridade"]), c["solicitante"], maquina(c), c["tecnico"],
-           quando(c["aberto_em"]), quando(c["fechado_em"]), _horas(c), c["descricao"], c["solucao"]] for c in sorted(do_mes, key=lambda c: c["id"]))],
-        (10, 38, 16, 12, 26, 30, 20, 18, 18, 18, 60, 50))
+           quando(c["aberto_em"]), quando(c["fechado_em"]), _horas(c), prazos.vence(c, ajustes), {"atrasado": "Não", "": ""}.get(prazos.situacao(c, ajustes), "Sim"), c["descricao"], c["solucao"]] for c in sorted(do_mes, key=lambda c: c["id"]))],
+        (10, 38, 16, 12, 26, 30, 20, 18, 18, 18, 18, 10, 60, 50))
 
     por_maquina = {}
     for c in do_mes:

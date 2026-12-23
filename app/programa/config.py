@@ -9,7 +9,8 @@ NOME = "Sistema de Chamados"
 CORES = {"padrao": "Azul", "petroleo": "Petróleo", "roxo": "Roxo", "verde": "Verde", "vermelho": "Vermelho", "laranja": "Laranja", "rosa": "Rosa"}
 MODOS = {"": "Igual ao Windows", "claro": "Claro", "escuro": "Escuro"}
 PADRAO = {"cor": "padrao", "modo": "", "dias_sem_contato": "30", "atualizar_sozinho": "sim", "relogio": "sim",
-          "tecnico": "", "avisar": "sim", "pasta_copia": ""}
+          "tecnico": "", "avisar": "sim", "pasta_copia": "",
+          "prazo_alta": "4", "prazo_media": "24", "prazo_baixa": "72"}  # horas até resolver; 0 é sem prazo
 
 
 def pasta_dados():
@@ -50,6 +51,9 @@ def carregar():
         config["modo"] = ""
     if not (config["dias_sem_contato"].isdigit() and 1 <= int(config["dias_sem_contato"]) <= 3650):
         config["dias_sem_contato"] = PADRAO["dias_sem_contato"]
+    for chave in ("prazo_alta", "prazo_media", "prazo_baixa"):
+        if not (config[chave].isdigit() and int(config[chave]) <= 999):
+            config[chave] = PADRAO[chave]
     return config
 
 
