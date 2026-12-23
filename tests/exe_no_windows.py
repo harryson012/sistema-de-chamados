@@ -217,7 +217,10 @@ assert len(janelas.abertas()) == 1, "deveria só trazer a mesma janela"
 janelas.fechar_anteriores()
 esperar(lambda: not janelas.abertas(), 20, "a janela não fechou")
 time.sleep(14)
-assert achar_relogio() and "Chamado antigo" in pedir(url)
+print("depois de fechar: icone", bool(achar_relogio()), "rodando", rodando(), "janelas", janelas.abertas())
+assert achar_relogio(), (DADOS / "erro.log").read_text(encoding="utf-8") if (DADOS / "erro.log").exists() else "sem erro.log"
+tela = pedir(url)
+assert "Chamado antigo" in tela, tela[tela.find("<main"):][:3000]
 assert json.loads((DADOS / "config.json").read_text(encoding="utf-8"))["avisou_relogio"] == "sim"
 ok("fechou a janela e continuou ao lado do relogio")
 clicar_relogio()
