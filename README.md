@@ -30,7 +30,6 @@ No quadro ou em **Máquinas**, um clique em **Abrir chamado** registra o chamado
 | Disco com sinal de falha | o Windows informa que o disco está falhando | alta |
 | Antivírus desligado | nenhum antivírus está ligado | alta |
 | Windows sem atualizar | há mais de 60 dias sem atualização instalada | média |
-| Garantia perto de vencer | faltam 60 dias ou menos | baixa |
 | Disco cheio | o inventário avisa que o disco está quase cheio | média, ou alta a partir de 95% de uso |
 | Pouca memória | menos memória que o mínimo do inventário | média |
 | Driver com problema | dispositivo sem driver ou com erro | média |

@@ -224,7 +224,7 @@ def test_avisa_toda_vez_que_a_janela_fecha(monkeypatch):
 
 
 def test_problemas_novos_do_inventario(cliente, tmp_path):
-    gravar(tmp_path, dict(PC, alertas=["Saúde do disco: Samsung SSD 870 EVO com sinal de falha", "Antivírus desligado", "Windows sem atualizar há 74 dias", "Garantia vence em 42 dias"]))
+    gravar(tmp_path, dict(PC, alertas=["Saúde do disco: Samsung SSD 870 EVO com sinal de falha", "Antivírus desligado", "Windows sem atualizar há 74 dias"]))
     cliente.post("/ui/maquinas/abrir", data={"maquina": "pc-abc123"})
     c = cliente.get("/chamados/1").json()
-    assert set(c["problemas"]) == {"disco_falha", "antivirus", "windows", "garantia"} and c["prioridade"] == "alta" and "trocar o disco" in c["descricao"]
+    assert set(c["problemas"]) == {"disco_falha", "antivirus", "windows"} and c["prioridade"] == "alta" and "trocar o disco" in c["descricao"]
