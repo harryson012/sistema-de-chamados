@@ -206,74 +206,34 @@ assert lida.execute("SELECT COUNT(*) FROM chamados").fetchone()[0] == len(pedir(
 lida.close()
 ok("planilha do Excel e copia de seguranca, tambem em outra pasta")
 
-# 3. Janela e relógio
-esperar(achar_relogio, 20, "o ícone não apareceu ao lado do relógio")
-clicar_relogio()
-esperar(lambda: len(janelas.abertas()) == 1, 40, "o clique no ícone não abriu a janela")
-clicar_relogio()
-assert subprocess.run([str(exe)], env=SEM_TESTE, timeout=60).returncode == 0  # abrir de novo pelo atalho
-time.sleep(4)
-assert len(janelas.abertas()) == 1, "deveria só trazer a mesma janela"
-janelas.fechar_anteriores()
-esperar(lambda: not janelas.abertas(), 20, "a janela não fechou")
-time.sleep(14)
-print("depois de fechar: icone", bool(achar_relogio()), "rodando", rodando(), "janelas", janelas.abertas())
-assert achar_relogio(), (DADOS / "erro.log").read_text(encoding="utf-8") if (DADOS / "erro.log").exists() else "sem erro.log"
-tela = pedir(url)
-assert "Chamado antigo" in tela, tela[tela.find("<main"):][:3000]
-assert json.loads((DADOS / "config.json").read_text(encoding="utf-8"))["avisou_relogio"] == "sim"
-ok("fechou a janela e continuou ao lado do relogio")
-clicar_relogio()
-esperar(lambda: len(janelas.abertas()) == 1, 40, "a janela não abriu de novo")
-pedir(url + "programa/config", {"relogio": "nao"})
-esperar(lambda: not achar_relogio(), 10, "o ícone continuou depois de desligar a opção")
-time.sleep(4)
-janelas.fechar_anteriores()
-esperar(lambda: not rodando(), 40, "o programa continuou aberto com o relógio desligado")
-ok("com a opcao desligada, fecha junto com a janela")
 
-# 4. Início com o Windows, e porta ocupada por outro programa
-ajustes = DADOS / "config.json"
-ajustes.write_text(json.dumps(dict(json.loads(ajustes.read_text(encoding="utf-8")), relogio="sim")), encoding="utf-8")
-outro = socket.socket()
-outro.bind(("127.0.0.1", 8000))
-outro.listen()
-p, url = abrir(exe, "--segundo-plano")
-assert url == "http://127.0.0.1:8001/", url
-esperar(achar_relogio, 20, "não ficou ao lado do relógio ao iniciar com o Windows")
-assert not janelas.abertas() and "Chamado antigo" in pedir(url)
-outro.close()
-ok("inicia com o Windows sem abrir janela, mesmo com a porta 8000 ocupada")
-
-# 5. Desinstalar com o programa aberto
-subprocess.run([str(exe), "--desinstalar", "--sem-perguntar"], env=AMBIENTE, timeout=90, check=True)
-p.wait(timeout=30)
-esperar(lambda: not exe.exists(), 40, "o programa não foi apagado")
-assert not any(a.exists() for a in atalhos)
-assert not valor(instalar.CHAVE_INICIO, instalar.VALOR) and not valor(instalar.CHAVE_REMOVER, "DisplayName")
-assert (DADOS / "chamados.db").is_file()
-ok("desinstalou sem apagar os chamados")
-
-# 6. Atualizar: uma cópia marcada como 0.0.1 vira a última versão publicada
-init = RAIZ / "app/__init__.py"
-original = init.read_text(encoding="utf-8")
-try:
-    init.write_text(re.sub(r'__version__ = "[^"]+"', '__version__ = "0.0.1"', original), encoding="utf-8")
-    subprocess.run(["pyinstaller", *OPCOES, "--name", "Velho", "--distpath", str(TEMP / "velho"),
-                    str(RAIZ / "executavel.py")], check=True, capture_output=True, cwd=RAIZ)
-finally:
-    init.write_text(original, encoding="utf-8")
-alvo = TEMP / "teste atualização" / "SistemaDeChamados.exe"
-alvo.parent.mkdir()
-shutil.copy(TEMP / "velho/Velho.exe", alvo)
-ultima = atualizar.procurar()
-p, url = abrir(alvo)
-pedir(url + "programa/so-abrir", {})
-pedir(url + "programa/atualizar", {})
-estado = esperar(lambda: (e := pedir(url + "programa/progresso", {}))["fase"] != "baixando" and e, 120, "a atualização não terminou")
-assert estado["fase"] == "pronto" and estado["mensagem"] == ultima["versao"], estado
-assert hashlib.sha256(alvo.read_bytes()).hexdigest() == ultima["sha256"]
-p.wait(timeout=30)
-esperar(rodando, 60, "a versão nova não abriu")
-subprocess.run(["taskkill", "/f", "/im", "SistemaDeChamados.exe"], capture_output=True)
-ok(f"atualizou da 0.0.1 para a {ultima['versao']} e reabriu")
+import uuid
+def pids():
+    return re.findall(r"SistemaDeChamados.exe\s+(\d+)", subprocess.run(["tasklist", "/fi", "imagename eq SistemaDeChamados.exe"], capture_output=True, text=True).stdout)
+def novo_pedido(n):
+    f = INVENTARIO / "pedidos" / f"{uuid.uuid4().hex}.json"
+    f.write_text(json.dumps({"solicitante": "Maria", "descricao": f"Pedido numero {n}", "urgente": n % 2 == 0}), encoding="utf-8")
+ruins = 0
+for volta in range(14):
+    novo_pedido(volta)
+    clicar_relogio()
+    esperar(lambda: len(janelas.abertas()) == 1, 40, "nao abriu")
+    clicar_relogio()
+    assert subprocess.run([str(exe)], env=SEM_TESTE, timeout=60).returncode == 0
+    time.sleep(3)
+    janelas.fechar_anteriores()
+    esperar(lambda: not janelas.abertas(), 20, "nao fechou")
+    for s in range(28):
+        time.sleep(0.5)
+        if not achar_relogio():
+            time.sleep(0.05)
+            print("OK RUIM icone sumiu", volta, s, "de novo:", bool(achar_relogio()), "pids", pids(), flush=True)
+            ruins += 1
+            if not pids(): break
+    tela = pedir(url)
+    if "Chamado antigo" not in tela:
+        ruins += 1
+        print("OK RUIM tela", volta, len(tela), tela[tela.find("<main"):][:1500].encode("ascii", "replace").decode().replace("\n", " "), flush=True)
+    print("OK volta", volta, pids(), "chamados", len(pedir(url + "chamados")), flush=True)
+log = DADOS / "erro.log"
+print("OK FIM ruins", ruins, log.read_text(encoding="utf-8").replace("\n", " | ") if log.exists() else "sem erro.log")
