@@ -20,6 +20,8 @@ O Sistema de Chamados trata de **tempo e fila**. Toda decisão visual parte daí
 | Busca | o tipo do que foi achado, com o termo marcado |
 | Ajustes | um índice que acompanha a rolagem |
 
+O chamado parado sai da linha do dia, porque não tem hora para vencer, e a barra do prazo fica listrada.
+
 ## Sinais (`app/programa/estilo.py`, bloco SINAIS)
 
 | Grupo | Valores |

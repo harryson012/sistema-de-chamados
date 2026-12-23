@@ -14,9 +14,9 @@ Feito com **FastAPI** e **SQLite**, com testes automatizados e documentação in
 
 ## A tela
 
-- **Quadro:** no alto, a linha do dia mostra cada chamado na hora em que vence. Abaixo, a fila de um lado e a ficha do chamado do outro, com o tempo de espera, o prazo, o que fazer e os botões **Atender** e **Fechar chamado**.
+- **Quadro:** no alto, a linha do dia mostra cada chamado na hora em que vence. Abaixo, a fila de um lado e a ficha do chamado do outro, com o tempo de espera, o prazo, o que fazer e os botões **Atender** e **Fechar chamado**. Com mais de um técnico, dá para ver todos, só os seus ou os sem responsável.
 - **Andamento:** anote o que está acontecendo e anexe um print (Ctrl+V funciona), corrija um chamado aberto errado e reabra um que foi fechado. A solução anterior fica nas anotações.
-- **Fechados:** quantos fecharam por dia, quanto ficou no prazo, a nota média e, dia a dia, o que foi feito, por quem e em quanto tempo. **Exportar em Excel** gera o relatório do mês, com resumo, chamados e as máquinas que mais dão trabalho.
+- **Fechados:** quantos fecharam por dia, quanto ficou no prazo, a nota média e, dia a dia, o que foi feito, por quem e em quanto tempo. **Exportar** gera um resumo do mês em PDF, de uma página, para a chefia, ou a lista completa em Excel.
 - **Máquinas:** computadores, tablets e celulares do inventário, com os problemas de cada um, separados em na fila, com chamado aberto e sem pendência.
 - **Tarefas:** o que se repete, com as datas dos próximos doze meses.
 - **Busca:** o campo do topo filtra a tela enquanto você digita. Enter procura em chamados abertos e fechados, pessoas e máquinas de uma vez, sem se importar com acento, e marca onde achou. **Ctrl+K** leva ao campo.
@@ -48,7 +48,9 @@ Na primeira vez, o programa pede para criar a conta do **administrador**, que ca
 Para outros técnicos usarem os mesmos chamados, ligue **Ajustes > Outros técnicos na rede** no computador que guarda os chamados. Os outros abrem o endereço mostrado ali pelo navegador e entram com a própria conta. Vem desligado. Antes de ligar, saiba que:
 
 - esse computador precisa ficar ligado, e o Windows pergunta se libera o acesso no firewall (escolha só redes privadas);
-- as senhas passam pela rede sem criptografia (HTTP), então use só na rede interna, nunca aberto para a internet;
+- o endereço é `https://NOME-DO-COMPUTADOR:8443/`. As senhas e os chamados passam criptografados, com um certificado criado no próprio computador;
+- como nenhuma empresa assina esse certificado, o navegador avisa na primeira vez. Para o aviso sumir, baixe o arquivo em Ajustes e instale nos outros computadores;
+- é para a rede interna, nunca para abrir na internet;
 - o login protege as telas e a API. Quem usa a mesma conta do Windows nesse computador ainda alcança o arquivo dos chamados.
 
 As senhas são guardadas embaralhadas (scrypt), cinco erros seguidos fazem esperar, e as cópias de segurança não levam as contas.
@@ -61,9 +63,19 @@ Cada chamado tem uma categoria, escolhida por quem abre ou adivinhada pelo títu
 
 ## Prazo e soluções prontas
 
-Cada prioridade tem um prazo em horas: 4 para alta, 10 para média e 30 para baixa. Só conta o horário de trabalho, das 8h às 18h de segunda a sexta, e dá para mudar tudo em **Ajustes**. Feriados ainda contam. O programa avisa ao lado do relógio uma hora antes de vencer e quando atrasa. Chamado reaberto recomeça o prazo.
+Cada prioridade tem um prazo em horas: 4 para alta, 10 para média e 30 para baixa. Só conta o horário de trabalho, das 8h às 18h de segunda a sexta, e dá para mudar tudo em **Ajustes**. Os feriados nacionais não contam, e os da cidade ou da empresa podem ser escritos em Ajustes. O programa avisa ao lado do relógio uma hora antes de vencer e quando atrasa. Chamado reaberto recomeça o prazo.
+
+Se o chamado depende de uma peça, de um fornecedor ou de uma resposta, use **Aguardar peça ou resposta**: o prazo para, a pessoa que pediu fica sabendo o motivo e, se houver previsão, o programa avisa no dia. O tempo parado não conta como atraso.
+
+**Passar para outro técnico** muda o responsável e guarda o recado nas anotações.
 
 Ao fechar um chamado, aparecem até três soluções que já resolveram chamados parecidos, pelas palavras e pelos problemas da máquina. Um clique preenche o texto.
+
+## Peças usadas e resumo do mês
+
+Se há peças no **Estoque** do Inventário de Máquinas 2.1.0 ou mais novo, na mesma pasta da equipe, o fechamento do chamado pergunta quais foram usadas. Elas saem do estoque, e o custo entra no histórico da máquina. O programa avisa quando uma peça chega ao mínimo e quando uma licença está para vencer.
+
+O resumo do mês em PDF traz os números comparados com o mês anterior, os fechamentos por dia, as categorias, quem fechou, as máquinas que deram mais trabalho, as críticas e o que precisa ser comprado. Precisa do Microsoft Edge, que já vem no Windows.
 
 ## Cópia de segurança
 
@@ -163,6 +175,10 @@ app/
   main.py        rotas da API e validação dos dados (FastAPI + Pydantic)
   contas.py      senhas, sessões e papéis
   acesso.py      telas de login, contas, Ajustes e tarefas
+  prazos.py      quando cada chamado vence, sem folgas, feriados e tempo parado
+  feriados.py    feriados nacionais e os escritos em Ajustes
+  estoque.py     peças usadas, na pasta da equipe
+  mensal.py      resumo do mês em PDF
   tarefas.py     chamados que abrem sozinhos no dia marcado
   categorias.py  lista de categorias e como adivinhar
   interface.py   telas (HTML gerado no servidor) e formulários
@@ -185,7 +201,7 @@ executavel.py    ponto de entrada do .exe (PyInstaller)
 
 ## Tecnologias
 
-Python · FastAPI · Pydantic · SQLite · HTML e CSS · pytest · PyInstaller · GitHub Actions
+Python · FastAPI · Pydantic · SQLite · cryptography · HTML e CSS · pytest · PyInstaller · GitHub Actions
 
 ## Licença
 

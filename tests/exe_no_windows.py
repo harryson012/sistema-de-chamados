@@ -6,6 +6,7 @@ inventário, fica ao lado do relógio, inicia com o Windows, atualiza sozinho e 
 
 import base64
 import hashlib
+import http.client
 import http.cookiejar
 import json
 import os
@@ -230,13 +231,42 @@ assert pedido["categoria"] == "Impressora" and "Parou de novo" in pedir(url + f"
 pedir(url + f"chamados/{pedido['id']}/fechar", {"solucao": "Impressora trocada"})
 ok("quem pediu disse que nao resolveu, e o chamado reabriu")
 
-# Outros técnicos na rede: desligado ninguém entra, ligado pede login e não deixa mexer no programa
-na_rede = f"http://{socket.gethostbyname(socket.gethostname())}:8000/"
+# Prazo parado, peça do estoque e resumo do mês
+assert "Aguardando: Peça (SSD)" in pedir(url + "ui/chamados/1/pausar", {"motivo": "Peça", "detalhe": "SSD", "previsao": "2099-01-05"}, formulario=True)
+pedir(url + "ui/chamados/1/retomar", {}, formulario=True)
+estoque, peca = INVENTARIO / "estoque", "b" * 32
+for pasta_dele, dados in (("pecas", {"nome": "SSD 480 GB", "minimo": 2, "custo": 200}), ("movimentos", {"tipo": "entrada", "peca": peca, "quantidade": 3, "custo": 600})):
+    (estoque / pasta_dele).mkdir(parents=True, exist_ok=True)
+    (estoque / pasta_dele / f"{peca}.json").write_text(json.dumps(dados), encoding="utf-8")
+esperar(lambda: "SSD 480 GB (3 no estoque)" in pedir(url + "?chamado=1&acao=fechar"), 90, "a peça do estoque não apareceu")
+pedir(url + "ui/chamados/1/fechar", {"solucao": "SSD trocado", "peca": peca, "quantidade": 2}, formulario=True)
+saida = next(m for m in (json.loads(a.read_text(encoding="utf-8")) for a in (estoque / "movimentos").glob("*.json")) if m["tipo"] == "saida")
+assert saida["quantidade"] == -2 and saida["custo"] == 400 and pedir(url + "chamados/1")["status"] == "fechado"
+pedir(url + "ui/chamados/1/reabrir", {}, formulario=True)
+resumo = navegador.open(url + f"tela/relatorio.pdf?mes={banco.agora()[:7]}", timeout=90).read()
+assert resumo[:5] == b"%PDF-" and len(resumo) > 20000
+(TEMP / "resumo.pdf").write_bytes(resumo)
+ok("parou o prazo, deu baixa na peca do estoque e gerou o resumo do mes em PDF")
+
+# Outros técnicos na rede: desligado ninguém entra; ligado, só com criptografia, pede login e não deixa mexer no programa
+import ssl  # noqa: E402
+ip = socket.gethostbyname(socket.gethostname())
+aberta, na_rede = f"http://{ip}:8000/", f"https://{ip}:8443/"
+
+
+def pela_rede(caminho, dados=None, cabecalhos=None):
+    """Confere o certificado como quem o instalou: nome e assinatura precisam bater."""
+    confia = ssl.create_default_context(cafile=str(DADOS / "rede.pem"))
+    try:
+        with urllib.request.build_opener(urllib.request.HTTPSHandler(context=confia)).open(urllib.request.Request(na_rede + caminho, dados, cabecalhos or {}), timeout=20) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as erro:
+        return erro.code, ""
 
 
 def alcanca():
     try:
-        return codigo_de(na_rede + "entrar")[0] == 200
+        return pela_rede("entrar")[0] == 200
     except OSError:
         return False
 
@@ -246,12 +276,18 @@ AVISO.unlink()
 pedir(url + "programa/rede", {"ligar": True})
 assert novo_endereco() == url
 esperar(alcanca, 30, "não abriu pela rede")
-assert codigo_de(na_rede + "chamados")[0] == 401 and codigo_de(na_rede + "programa/sair", b"{}")[0] == 403
-assert "Chamado antigo" in codigo_de(na_rede + "chamados", None, basico)[1] and codigo_de(na_rede + "programa/config", b"{}", basico)[0] == 403
+assert pela_rede("chamados")[0] == 401 and pela_rede("programa/sair", b"{}")[0] == 403
+assert "Chamado antigo" in pela_rede("chamados", None, basico)[1] and pela_rede("programa/config", b"{}", basico)[0] == 403
+sem_tls = http.client.HTTPConnection(ip, 8000, timeout=20)
+sem_tls.request("GET", "/chamados", headers=basico)
+desvio = sem_tls.getresponse()
+assert desvio.status == 307 and desvio.headers["location"] == na_rede + "chamados" and not desvio.read()  # nada passa aberto
+assert codigo_de(aberta + "programa/config", b"{}", basico)[0] == 403
+assert ":8443/" in pedir(url + "tela/ajustes") and navegador.open(url + "tela/certificado.cer").read(1) == b"\x30"
 AVISO.unlink()
 pedir(url + "programa/rede", {"ligar": False})
 assert novo_endereco() == url and not alcanca()
-ok("acesso pela rede: so ligado, so com login, e desliga")
+ok("acesso pela rede: so ligado, so com criptografia e login, e desliga")
 assert json.loads(next(arquivo.parent.glob("contagem-*.json")).read_text(encoding="utf-8"))["maquinas"][eu["identidade"]] >= 1
 planilha = navegador.open(url + "tela/relatorio.xlsx").read()
 assert planilha[:2] == b"PK" and len(planilha) > 5000
