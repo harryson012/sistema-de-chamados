@@ -36,7 +36,7 @@ def test_um_clique_registra_os_problemas(cliente, tmp_path):
 
 
 def fila(cliente):
-    return cliente.get("/").text.split("<h2>Fila de problemas</h2>")[1].split("<h2>Abertos</h2>")[0]
+    return cliente.get("/").text.split("<h2>Fila de problemas</h2>")[1].split("<div class='trabalho'>")[0]
 
 
 def test_ao_abrir_a_maquina_sai_da_fila(cliente, tmp_path):

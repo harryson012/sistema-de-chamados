@@ -12,7 +12,7 @@ import re
 import socket
 import threading
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -25,7 +25,10 @@ from .programa.visual import (ESTILO, FAVICON, LOGO, SCRIPT, SCRIPT_AJUSTES, SCR
                               SCRIPT_MODO, icone)
 
 NOMES_PRIORIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
-TELAS = (("/", "Quadro"), ("/tela/fechados", "Fechados"), ("/tela/maquinas", "Máquinas"), ("/tela/ajustes", "Ajustes"))
+TELAS = (("/", "Quadro", "quadro", False), ("/tela/fechados", "Fechados", "fechados", False), ("/tela/maquinas", "Máquinas", "ativos", False),
+         ("/tela/tarefas", "Tarefas", "tarefas", True), ("/tela/ajustes", "Ajustes", "ajustes", False))
+DIAS = ("Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo")
+MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 SEM_RESPONSAVEL = "Inventário de Máquinas"
 trava = threading.Lock()
 
@@ -81,19 +84,27 @@ def _espera(iso):
 
 # ---------- moldura ----------
 
-def _moldura(corpo, atual="", scripts=(), titulo=config.NOME, busca=""):
+def _moldura(corpo, atual="", scripts=(), titulo=config.NOME, busca="", resumo=""):
     """O título é igual em todas as telas: é por ele que o programa reconhece a própria janela."""
     ajustes = config.carregar()
     topo = rodape = ""
     if atual:
-        telas = "".join(f"<a href='{destino}'{' aria-current=page' if destino == atual else ''}>{nome}</a>" for destino, nome in TELAS)
-        topo = f"""<header class='barra-topo'><strong>{config.NOME}</strong><nav>{telas}</nav>
-<form class='busca-geral' action='/tela/busca' role='search'>{icone('buscar')}<input class='campo busca' type='search' name='q' value='{_e(busca)}' placeholder='Buscar chamado, pessoa ou máquina' aria-label='Buscar chamado, pessoa ou máquina'></form>
-<div class='icones'><button id='b-atualizar'{'' if contas.e_local() else ' hidden'} title='Procurar versão nova' aria-label='Procurar versão nova'>{icone('atualizar')}<span></span></button>
-<a href='{_e(_relatar())}' target='_blank' rel='noopener' title='Enviar relatório de problema' aria-label='Enviar relatório de problema'>{icone('enviar')}</a>
-<button class='modo' title='Claro ou escuro' aria-label='Trocar entre claro e escuro'>{icone('modo')}</button>
-<a href='/tela/ajustes#conta' title='Conta de {_e(contas.atual()['nome'])}' aria-label='Conta de {_e(contas.atual()['nome'])}'>{icone('conta')}</a></div>
-<a class='btn forte' href='/?abrir=1'>Abrir chamado</a></header>"""
+        eu = contas.atual()
+        telas = "".join(
+            f"<a class='vao' href='{destino}' title='{nome}'{' aria-current=page' if destino == atual else ''}>{'<i class=marca></i>' if destino == atual else ''}{icone(desenho)}<span>{nome}</span></a>"
+            for destino, nome, desenho, so_admin in TELAS if not so_admin or eu["papel"] == contas.ADMIN)
+        agora = datetime.now()
+        topo = f"""<aside class='trilho' aria-label='Navegação'><a class='casa' href='/' title='{config.NOME}'>{LOGO}<span>{config.NOME}</span></a><nav>{telas}</nav>
+<div class='pe'><button class='vao dispensa' id='b-atualizar'{'' if contas.e_local() else ' hidden'} title='Procurar versão nova' aria-label='Procurar versão nova'>{icone('atualizar')}<span>Procurar versão nova</span></button>
+<a class='vao dispensa' href='{_e(_relatar())}' target='_blank' rel='noopener' title='Enviar relatório de problema' aria-label='Enviar relatório de problema'>{icone('enviar')}<span>Relatar problema</span></a>
+<button class='vao modo' title='Claro ou escuro' aria-label='Trocar entre claro e escuro'>{icone('modo')}<span>Claro ou escuro</span></button>
+<button class='vao' popovertarget='conta-menu' title='Conta de {_e(eu['nome'])}' aria-label='Conta de {_e(eu['nome'])}'>{icone('conta')}<span>{_e(eu['nome'])}</span></button>
+<button class='vao' id='prender' aria-pressed='false' title='Deixar o menu aberto' aria-label='Deixar o menu aberto'>{icone('prender')}<span>Deixar aberto</span></button></div></aside>
+<div class='conta-menu' id='conta-menu' popover><p><b>{_e(eu['nome'])}</b><span class='suave'>{contas.PAPEIS.get(eu['papel'], '')}</span></p><a href='/tela/ajustes#conta'>Minha conta e senha</a><form method='post' action='/ui/conta/sair'><button>Sair da conta</button></form></div>
+<div class='palco'><header class='barra-topo'><div class='hoje'>{DIAS[agora.weekday()]}, {agora.day} de {MESES[agora.month - 1]}{f"<span>{resumo}</span>" if resumo else ''}</div>
+<form class='busca-geral' action='/tela/busca' role='search'>{icone('buscar')}<input class='campo busca' type='search' name='q' value='{_e(busca)}' placeholder='Buscar chamado, pessoa ou máquina' aria-label='Buscar chamado, pessoa ou máquina'><kbd>Ctrl K</kbd></form>
+<a class='btn forte' href='/?abrir=1'>{icone('mais')}Abrir chamado</a></header>"""
+        corpo += "</div>"
         rodape = f"""<dialog id='d-atualizar'><h2>Atualizar</h2><p id='t-atualizar' role='status'></p>
 <div class='barra' id='barra-atualizar' hidden><i style='width:0'></i></div>
 <div class='botoes'><button class='btn' data-fechar>Fechar</button><button class='btn acao' id='instalar-versao' hidden>Atualizar agora</button></div></dialog>
@@ -131,6 +142,17 @@ def _novidades():
     itens = "".join(f"<li>{_e(n)}</li>" for n in NOVIDADES)
     return (f"<dialog id='d-novidades'><h2>Atualizado para a {__version__}</h2><ul>{itens}</ul>"
             "<div class='botoes'><button class='btn acao' data-fechar>Entendi</button></div></dialog>")
+
+
+def _aviso(texto, erro=False):
+    """Aviso que entra pela lateral. 'texto' já vem escapado."""
+    return (f"<div class='nota{' erro' if erro else ''}' role='{'alert' if erro else 'status'}'>{icone('alerta' if erro else 'certo')}<span>{texto}</span>"
+            "<button type='button' aria-label='Fechar o aviso'>×</button></div>")
+
+
+def _toco():
+    """O canhoto azul das telas de entrada."""
+    return f"<aside class='toco'>{LOGO}<b>Sistema de Chamados</b><span>Versão {__version__}</span></aside>"
 
 
 def _opcoes(opcoes, atual):
@@ -182,13 +204,64 @@ def _botao_da_maquina(m, principal=""):
 def _maquina_na_fila(m, desta):
     onde = ", ".join(x for x in ("Este computador" if m is desta else "", m["responsavel"], m["setor"]) if x)
     cheio = next((re.search(r"([\d.,]+)\s?%", p["texto"]) for p in m["novos"] if p["codigo"] == "disco"), None)
-    medida = f"<div class='medida'><i style='width:{min(100.0, float(cheio[1].replace(',', '.'))):.0f}%'></i></div>" if cheio else ""
+    medida = f"<div class='medida cheia'><i style='width:{min(100.0, float(cheio[1].replace(',', '.'))):.0f}%'></i></div>" if cheio else ""
     itens = "".join(f"<li>{_e(_curto(p))}</li>" for p in m["novos"])
-    return f"<article class='maquina achavel'><div><h3>{_e(m['nome'] or m['modelo'])}</h3><div class='suave'>{_e(onde)}</div></div><ul>{itens}</ul>{medida}{_botao_da_maquina(m)}</article>"
+    return (f"<article class='maquina achavel'><div class='cabeca'><div><h3>{_e(m['nome'] or m['modelo'])}</h3><div class='suave'>{_e(onde)}</div></div>{_botao_da_maquina(m)}</div>"
+            f"<ul>{itens}</ul>{medida}</article>")
 
 
 def _prioridade_escrita(c):
     return f"prioridade {NOMES_PRIORIDADE.get(c['prioridade'], c['prioridade']).lower()}"
+
+
+def _sinal(prioridade):
+    return f"<span class='sinal p-{_e(prioridade)}' aria-hidden='true'><i></i><i></i><i></i></span>"
+
+
+def _linha_do_dia(chamados, foco):
+    """Onde cada chamado vence no dia de hoje. Atrasados ficam antes da régua; os de outro dia, depois."""
+    com_prazo = [(prazos.vence(c), c) for c in chamados]
+    com_prazo = sorted(((v, c) for v, c in com_prazo if v), key=lambda p: p[0])
+    if not com_prazo:
+        return ""
+    agora, (abre, fecha) = datetime.now(), prazos._expediente(config.carregar())
+
+    def onde(quando):
+        return max(0.0, min(100.0, 100 * (quando.hour * 60 + quando.minute - abre) / (fecha - abre)))
+
+    def bilhete(c, v, n, estilo="", classe=""):
+        estado = prazos.situacao(c)
+        classes = " ".join(x for x in ("bilhete", "atrasado" if estado == "atrasado" else "perto" if estado == "perto" else "", "atual" if c is foco else "", classe) if x)
+        dica = f"{c['titulo']}. {_prazo(c)[0]}"
+        return f"<a class='{classes}' href='/?chamado={c['id']}' title='{_e(dica)}' aria-label='Chamado {c['id']}: {_e(dica)}' style='--n:{n};{estilo}'>{c['id']}</a>"
+    tarde = [(v, c) for v, c in com_prazo if v < agora]
+    depois = [(v, c) for v, c in com_prazo if v >= agora and v.date() > agora.date()]
+    hoje, marcas, ultimo = [(v, c) for v, c in com_prazo if v >= agora and v.date() == agora.date()], "", {False: -99.0, True: -99.0}
+    for n, (v, c) in enumerate(hoje):
+        x = max(1.5, min(98.5, onde(v)))
+        acima = x - ultimo[False] < 5  # dois na mesma hora: o segundo sobe
+        ultimo[acima] = x
+        marcas += bilhete(c, v, n, f"left:{x:.1f}%", "acima" if acima else "")
+    passo = 60 if fecha - abre <= 660 else 120 if fecha - abre <= 960 else 180
+    horas = "".join(f"<span class='hora{' fim' if m == fecha else ''}' style='left:{100 * (m - abre) / (fecha - abre):.2f}%'>{m // 60}h</span>" for m in range(abre, fecha + 1, passo))
+
+    def grupo(nome, lista, classe=""):
+        mais = f"<span class='suave'>+{len(lista) - 4}</span>" if len(lista) > 4 else ""
+        return f"<div class='fora-hoje {classe}'><span>{nome}</span><div>{''.join(bilhete(c, v, n) for n, (v, c) in enumerate(lista[:4]))}{mais}</div></div>" if lista else "<span></span>"
+    return (f"<section class='dia' aria-label='Quando cada chamado vence hoje'>{grupo('Atrasados', tarde, 'tarde')}"
+            f"<div class='regua' data-abre='{abre}' data-fecha='{fecha}' style='--agora:{onde(agora):.2f}%'>{horas}<i class='agora' data-hora='{agora:%H:%M}'></i>{marcas}</div>{grupo('Outro dia', depois)}</section>")
+
+
+def _prazo_no_canhoto(c):
+    """Quanto do prazo já passou, em barra, com o texto embaixo."""
+    texto, atrasado = _prazo(c)
+    if not texto:
+        return "<div class='prazo'><span class='suave'>Sem prazo para esta prioridade</span></div>"
+    comeco, fim = datetime.fromisoformat(c.get("reaberto_em") or c["aberto_em"]), prazos.vence(c)
+    ate = datetime.fromisoformat(c["fechado_em"]) if c["fechado_em"] else datetime.now()
+    usado = 100 if atrasado else max(2, min(100, 100 * (ate - comeco) / max(fim - comeco, timedelta(minutes=1))))
+    classe = "atrasado" if atrasado else "perto" if prazos.situacao(c) == "perto" else ""
+    return f"<div class='prazo {classe}'><div class='medida' role='img' aria-label='{usado:.0f}% do prazo usado'><i style='width:{usado:.0f}%'></i></div><b>{texto}</b></div>"
 
 
 def _prazo(c):
@@ -211,18 +284,15 @@ def _item(c, por_codigo, novo=None, escolhido=None):
     extra = len(m["novos"]) if m and m["chamado_pendente"] == c["id"] else 0
     aviso = f"<p class='novo-problema'>{_quantos(extra, 'problema novo', 'problemas novos')} nesta máquina</p>" if extra else ""
     if c["status"] == "aberto":
-        quem, botao = c["solicitante"], f"<form method='post' action='/ui/chamados/{c['id']}/atender'><button class='btn'>Atender</button></form>"
+        quem, botao = c["solicitante"], f"<form class='rapido' method='post' action='/ui/chamados/{c['id']}/atender'><div><button class='btn'>Atender</button></div></form>"
     else:
-        quem, botao = f"{c['tecnico']} atendendo", f"<a class='btn' href='/?chamado={c['id']}'>Fechar chamado</a>"
-    classes = "item achavel" + (" chegou" if c["id"] == novo else "") + (" escolhido" if c["id"] == escolhido else "")
-    prioridade = _prioridade_escrita(c)
-    if c["prioridade"] == "alta":
-        prioridade = f"<span class='alta'>{prioridade}</span>"
+        quem, botao = f"{c['tecnico']} atendendo", f"<div class='rapido'><div><a class='btn' href='/?chamado={c['id']}'>Fechar chamado</a></div></div>"
+    classes = "vaga achavel" + (" chegou" if c["id"] == novo else "") + (" escolhido" if c["id"] == escolhido else "")
     prazo, atrasado = _prazo(c)
     if prazo:
-        prioridade += f". <span class='{'alta' if atrasado else ''}'>{prazo}</span>"
-    return (f"<article class='{classes}' id='chamado-{c['id']}'><time>{_espera(c['aberto_em'])}</time><div><h3><a href='/?chamado={c['id']}'>{_e(c['titulo'])}</a></h3>"
-            f"<p class='suave'>{_e(quem)}. Chamado {c['id']}, {prioridade}</p>{aviso}</div>{botao}</article>")
+        prazo = f"<p class='{'alta' if atrasado else 'perto' if prazos.situacao(c) == 'perto' else 'suave'}'>{prazo}</p>"
+    return (f"<article class='{classes}' id='chamado-{c['id']}'>{_sinal(c['prioridade'])}<div><h3><a href='/?chamado={c['id']}'{' aria-current=true' if c['id'] == escolhido else ''}>{_e(c['titulo'])}</a></h3>"
+            f"<p class='suave'>{_e(quem)}. Chamado {c['id']}<span class='so-leitor'>, {_prioridade_escrita(c)}</span></p>{prazo}{aviso}</div><time>{_espera(c['aberto_em'])}</time>{botao}</article>")
 
 
 def _o_que_fazer(descricao):
@@ -245,15 +315,12 @@ def _destaque(c, por_codigo, acao, mais_urgente, tecnico, notas=(), anexos=(), p
     m = por_codigo.get(c["maquina"])
     escrito, problemas = _o_que_fazer(c["descricao"])
     fechado, atendendo = c["status"] == "fechado", c["status"] == "em_atendimento"
-    alta = f"<span class='{'alta' if c['prioridade'] == 'alta' else 'suave'}'>{_prioridade_escrita(c).capitalize()}</span>"
+    alta = f"<span class='prioridade {'alta' if c['prioridade'] == 'alta' else 'suave'}'>{_sinal(c['prioridade'])}{_prioridade_escrita(c).capitalize()}</span>"
     selo = f"<b>{_e(c['tecnico'])} está atendendo</b>" if atendendo else "<b>Fechado</b>" if fechado else ""
     linhas = [("Solicitante", _e(c["solicitante"]), "")]
     if m:
         linhas.append(("Máquina", _e(_nome_maquina(m)) + (f", nº de série {_e(m['serie'])}" if m["serie"] else ""), ""))
     linhas.append(("Categoria", _e(c["categoria"]), ""))
-    prazo, atrasado = _prazo(c)
-    if prazo:
-        linhas.append(("Prazo", f"<span class='{'alta' if atrasado else ''}'>{prazo}</span>", ""))
     if escrito:
         linhas.append(("Descrição", _e(escrito), " class='texto'"))
     if problemas:
@@ -301,8 +368,8 @@ def _destaque(c, por_codigo, acao, mais_urgente, tecnico, notas=(), anexos=(), p
     else:
         acoes = (f"<form method='post' action='/ui/chamados/{c['id']}/atender'><div class='botoes'><button class='btn acao grande' title='Atender como {_e(tecnico)}'>Atender</button>"
                  f"<a class='btn grande' href='{aqui}&acao=fechar'>Fechar chamado</a>{voltar}</div></form>")
-    return f"""<section class='foco' id='destaque' data-chamado='{c['id']}'><div class='foco-topo'><div><div class='selos'>{selo}{alta}<span class='suave'>Chamado {c['id']}</span></div><h1>{_e(c['titulo'])}</h1><dl>{detalhes}</dl></div>
-<div class='relogio'>{relogio[0]}<b>{relogio[1]}</b></div></div>{fora}{acoes}{extras}</section>"""
+    return f"""<div class='sombra'><section class='foco' id='destaque' data-chamado='{c['id']}'><div class='miolo'><div><div class='selos'>{selo}{alta}</div><h1>{_e(c['titulo'])}</h1></div><dl>{detalhes}</dl>{fora}{acoes}{extras}</div>
+<aside class='canhoto'><div class='relogio'>{relogio[0]}<b>{relogio[1]}</b></div>{_prazo_no_canhoto(c)}<div class='numero'>Chamado <b>{c['id']}</b></div></aside></section></div>"""
 
 
 def _escolha_maquina(maquinas, escolhida, desta):
@@ -320,7 +387,7 @@ def _escolha_maquina(maquinas, escolhida, desta):
 
 
 def _gaveta_abrir(maquinas, escolhida, desta):
-    return f"""<aside class='gaveta'><header><h2>Abrir chamado</h2><a class='btn fechar' href='/'>Cancelar</a></header><form method='post' action='/ui/chamados'>{_escolha_maquina(maquinas, escolhida, desta)}
+    return f"""<div class='veu'></div><aside class='gaveta'><header><h2>Abrir chamado</h2><a class='btn fechar' href='/'>Cancelar</a></header><form method='post' action='/ui/chamados'>{_escolha_maquina(maquinas, escolhida, desta)}
 <label>Título<input class='campo' id='titulo' name='titulo' minlength='3' maxlength='120' required placeholder='Ex.: Impressora não imprime'></label>
 <label>Descrição<textarea class='campo' id='descricao' name='descricao' minlength='3' required placeholder='O que está acontecendo?'></textarea></label>
 <label>Solicitante<input class='campo' id='solicitante' name='solicitante' required minlength='2' placeholder='Nome e setor'></label>
@@ -336,7 +403,7 @@ def _gaveta_corrigir(c, conhecidas, tecnicos):
     maquinas = {"": "Nenhuma", **{m["identidade"]: _nome_maquina(m) for m in conhecidas if m["na_lista"] or m["identidade"] == c["maquina"]}}
     maquina = f"<label>Máquina<select class='campo' name='maquina'>{_opcoes(maquinas, c['maquina'] or '')}</select></label>" if len(maquinas) > 1 else ""
     solucao = f"<label>O que foi feito<textarea class='campo' name='solucao' minlength='3' required>{_e(c['solucao'])}</textarea></label>" if c["status"] == "fechado" else ""
-    return f"""<aside class='gaveta'><header><h2>Corrigir chamado {c['id']}</h2><a class='btn fechar' href='/?chamado={c['id']}'>Cancelar</a></header><form method='post' action='/ui/chamados/{c['id']}/corrigir'>
+    return f"""<div class='veu'></div><aside class='gaveta'><header><h2>Corrigir chamado {c['id']}</h2><a class='btn fechar' href='/?chamado={c['id']}'>Cancelar</a></header><form method='post' action='/ui/chamados/{c['id']}/corrigir'>
 <label>Título<input class='campo' name='titulo' minlength='3' maxlength='120' required value='{_e(c['titulo'])}'></label>
 <label>Descrição<textarea class='campo alta-caixa' name='descricao' minlength='3' required>{_e(c['descricao'])}</textarea></label>
 <label>Solicitante<input class='campo' name='solicitante' required minlength='2' value='{_e(c['solicitante'])}'></label>{maquina}
@@ -356,24 +423,28 @@ def pagina(todos, conhecidas, erro=None, chamado=None, novo=None, fechou=None, a
     mais_urgente = next(iter(abertos + atendendo), None)
     foco = next((c for c in todos if c["id"] == chamado), None) or mais_urgente
     ids = {c["id"] for c in todos}
-    aviso = (f"<p class='nota erro' role='alert'>{_e(erro)}</p>" if erro else f"<p class='nota' role='status'>Chamado {novo} aberto.</p>" if novo in ids
-             else f"<p class='nota' role='status'>Chamado {fechou} fechado. <a href='/tela/fechados'>Ver os fechados</a></p>" if fechou in ids else "")
+    aviso = (_aviso(_e(erro), True) if erro else _aviso(f"Chamado {novo} aberto.") if novo in ids
+             else _aviso(f"Chamado {fechou} fechado. <a href='/tela/fechados'>Ver os fechados</a>") if fechou in ids else "")
     notas, anexos = extras(foco["id"]) if foco and extras else ((), ())
     destaque = _destaque(foco, por_codigo, acao, mais_urgente, contas.atual()["nome"], notas, anexos, solucoes.parecidas(foco, todos)) if foco else (
-        "<section class='foco' id='destaque'><div><h1>Nenhum chamado aberto</h1><p>" + ("Escolha uma máquina da fila ao lado para abrir um chamado." if fila else "Quando alguém precisar de ajuda, clique em Abrir chamado.") + "</p></div></section>")
+        "<div class='sombra'><section class='foco vazia' id='destaque'><div><h1>Nenhum chamado aberto</h1><p>" + ("Escolha uma máquina da fila ao lado para abrir um chamado." if fila else "Quando alguém precisar de ajuda, clique em Abrir chamado.") + "</p></div></section></div>")
+
+    escolhido = foco["id"] if foco else None
 
     def lista(nome, chamados):
-        resto = [c for c in chamados if c is not foco]
-        return f"<section class='linhas'><h2>{nome}</h2>{''.join(_item(c, por_codigo, novo) for c in resto)}</section>" if resto else ""
+        return f"<section class='linhas'><h2>{nome} <span>{len(chamados)}</span></h2>{''.join(_item(c, por_codigo, novo, escolhido).replace(' id=', f' style=--n:{n} id=', 1) for n, c in enumerate(chamados))}</section>" if chamados else ""
     vazio = ("Nenhuma máquina com problema sem chamado." if maquinas else
              "Os problemas aparecem aqui sozinhos quando o Inventário de Máquinas 1.7.0 ou mais novo roda neste computador.")
-    corpo = f"""<main class='tela com-lado' data-ao-vivo><div class='trabalho'>{aviso}{destaque}{lista('Abertos, esperando atendimento', abertos)}{lista('Em atendimento', atendendo)}<p class='nada suave' hidden>Nada nesta tela. Aperte Enter para procurar em tudo.</p></div>
-<aside class='lado'><h2>Fila de problemas</h2><p>{_quantos(len(fila), 'máquina', 'máquinas') + ' sem chamado' if fila else vazio}</p>{''.join(_maquina_na_fila(m, desta) for m in fila)}</aside></main>"""
+    atrasados = sum(prazos.situacao(c) == "atrasado" for c in abertos + atendendo)
+    resumo = f"{len(abertos)} esperando, {len(atendendo)} em atendimento" + (f", <b class='alta'>{_quantos(atrasados, 'atrasado', 'atrasados')}</b>" if atrasados else "")
+    corpo = f"""{_linha_do_dia(abertos + atendendo, foco)}<main class='tela quadro' data-ao-vivo><div class='lista'>{lista('Abertos, esperando atendimento', abertos)}{lista('Em atendimento', atendendo)}<p class='nada suave' hidden>Nada nesta tela. Aperte Enter para procurar em tudo.</p>
+<section class='lado-fila'><h2>Fila de problemas</h2><p>{_quantos(len(fila), 'máquina', 'máquinas') + ' sem chamado' if fila else vazio}</p>{''.join(_maquina_na_fila(m, desta) for m in fila)}</section></div>
+<div class='trabalho'>{destaque}</div></main><div class='avisos'>{aviso}</div>"""
     if abrir or maquina:
         corpo += _gaveta_abrir(maquinas, maquina, desta)
     elif acao == "corrigir" and foco:
         corpo += _gaveta_corrigir(foco, conhecidas, tecnicos)
-    return _moldura(corpo, "/", [SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_ANOTAR])
+    return _moldura(corpo, "/", [SCRIPT_BUSCA, SCRIPT_FORMULARIO, SCRIPT_ANOTAR], resumo=resumo)
 
 
 # ---------- Fechados, Máquinas e Busca ----------
@@ -519,13 +590,13 @@ dias sem o inventário rodar nela</div><p class='recado' id='r-dias' role='statu
 
 
 def pagina_instalacao(ja_instalado):
-    corpo = f"""<main class="passo">{LOGO}<div><h1>{'Atualizar a instalação' if ja_instalado else 'Instalar no computador'}</h1>
+    corpo = f"""<div class="bilhete-grande"><main class="passo">{LOGO}<div><h1>{'Atualizar a instalação' if ja_instalado else 'Instalar no computador'}</h1>
 <p>O Sistema de Chamados {__version__} fica no Menu Iniciar. Não precisa de administrador, e dá para remover em Configurações &gt; Aplicativos.</p></div>
 <label class="marcar"><input type="checkbox" id="area" checked> Criar atalho na Área de Trabalho</label>
 <div><label for="inicio"><b>Quando o Windows ligar</b></label>
 <select class="campo" id="inicio" style="margin-top:6px">{_opcoes(instalar.INICIOS, instalar.ler_inicio() if ja_instalado else 'fundo')}</select></div>
 <p class="recado" id="situacao" role="status"></p>
-<div class="botoes"><button class="btn acao grande" id="instalar">Instalar</button><button class="btn grande" id="so-abrir">Só abrir, sem instalar</button></div></main>"""
+<div class="botoes"><button class="btn acao grande" id="instalar">Instalar</button><button class="btn grande" id="so-abrir">Só abrir, sem instalar</button></div></main>{_toco()}</div>"""
     return _moldura(corpo, scripts=[SCRIPT_INSTALAR], titulo="Instalar o Sistema de Chamados")
 
 

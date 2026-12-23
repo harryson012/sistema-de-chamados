@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import banco, categorias, contas, tarefas
-from .interface import LOGO, NOMES_PRIORIDADE, _e, _moldura, _opcoes, pagina_ajustes
+from .interface import LOGO, NOMES_PRIORIDADE, _aviso, _e, _moldura, _opcoes, _toco, pagina_ajustes
 from .programa import config
 from .programa.servidor import programa
 
@@ -21,7 +21,7 @@ def _ir_para(destino):
 
 def _passo(titulo, texto, corpo, erro=""):
     aviso = f"<p class='nota erro' role='alert'>{_e(erro[:1].upper() + erro[1:])}.</p>" if erro else ""
-    return _moldura(f"<main class='passo'>{LOGO}<div><h1>{titulo}</h1><p>{texto}</p></div>{aviso}{corpo}</main>")
+    return _moldura(f"<div class='bilhete-grande'><main class='passo'>{LOGO}<div><h1>{titulo}</h1><p>{texto}</p></div>{aviso}{corpo}</main>{_toco()}</div>")
 
 
 def _campo(nome, rotulo, tipo="text", extra=""):
@@ -105,7 +105,7 @@ def pagina_tarefas(lista, erro="", recado=""):
 <label>Primeira vez<input class='campo' type='date' name='comeca' required min='{date.today().isoformat()}'></label>
 <label>Prioridade<select class='campo' name='prioridade'>{_opcoes(NOMES_PRIORIDADE, 'baixa')}</select></label>
 <label>Categoria<select class='campo' name='categoria'><option value=''>Automática</option>{_opcoes({c: c for c in categorias.lista()}, '')}</select></label><button class='btn acao'>Criar tarefa</button></form></aside></main>"""
-    return _moldura(corpo, "/tela/ajustes")
+    return _moldura(corpo, "/tela/tarefas")
 
 
 def criar_rotas(obter_conexao):
