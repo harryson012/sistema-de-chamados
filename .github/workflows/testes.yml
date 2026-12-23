@@ -24,3 +24,9 @@ jobs:
           python ferramentas/dados_do_exe.py
           pyinstaller --onefile --noconsole --icon docs/icone.ico --version-file dados_do_exe.txt --name SistemaDeChamados executavel.py
           python tests/exe_no_windows.py
+      # O .exe de um ramo de teste fica guardado aqui, sem virar versão publicada.
+      - if: runner.os == 'Windows' && github.ref_name == 'redesign'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SistemaDeChamados
+          path: dist/SistemaDeChamados.exe
