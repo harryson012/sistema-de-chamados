@@ -166,13 +166,9 @@ if lista.exists():
     print("INVENTARIO REAL", [(m["nome"], m["modelo"], m["alertas"]) for m in maquinas])
     assert socket.gethostname() in pedir(url + "tela/maquinas")
     real = next(m for m in maquinas if m["nome"].lower() == socket.gethostname().lower())
-    if real["alertas"]:
-        antes = len(pedir(url + "chamados"))
-        pedir(url + "ui/maquinas/abrir", {"maquina": real["identidade"]}, formulario=True)
-        feito = pedir(url + "chamados")[-1]
-        print("CHAMADO REAL", feito["titulo"].encode("ascii", "replace").decode(), feito["problemas"], feito["prioridade"])
-        assert len(pedir(url + "chamados")) == antes + 1 and feito["problemas"]
-        pedir(url + f"chamados/{feito['id']}/fechar", {"solucao": "Teste"})  # para a próxima etapa abrir outro
+    feito = next(c for c in pedir(url + "chamados") if c["solicitante"] == "Bia, Vendas")
+    print("CHAMADO REAL", feito["titulo"].encode("ascii", "replace").decode(), feito["maquina"], feito["problemas"])
+    assert feito["maquina"] == real["identidade"] and (feito["problemas"] or not real["alertas"])  # os problemas da máquina foram junto com o pedido
     ok("os dois programas juntos: leu a lista do inventario instalado")
 else:
     print("INVENTARIO REAL ainda nao deixa a lista")
